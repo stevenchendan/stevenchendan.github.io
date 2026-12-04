@@ -8,6 +8,8 @@ import { buildArena, buildContext, type ContextData, disposeModel } from './mode
 import styles from './arena.module.css';
 import { getTranslator, type Language } from './i18n';
 import { InkLandscape, SceneEffects } from './InkWash';
+import { eveningSky, eveningSun, SunAtmosphere } from './SunAtmosphere';
+import { daylightLook } from './daylightLook';
 import CourtStaff from './CourtStaff';
 import TennisRally from './TennisRally';
 import CourtSounds from './CourtSounds';
@@ -42,10 +44,14 @@ function skyColour(out:T.Color,colours:T.Color[],elevation:number){
   return out.lerpColors(colours[0],colours[1],T.MathUtils.smoothstep(elevation,-6,6))
     .lerp(colours[2],T.MathUtils.smoothstep(elevation,6,21));
 }
-function Sky({horizon,zenith,dusk,elevation}:{horizon:string;zenith:string;dusk?:React.RefObject<number>;elevation?:number}){
-  const uniforms=useMemo(()=>({horizon:{value:new T.Color(horizon)},zenith:{value:new T.Color(zenith)}}),[horizon,zenith]);
+function Sky({horizon,zenith,dusk,elevation,axis,look}:{horizon:string;zenith:string;dusk?:React.RefObject<number>;elevation?:number;axis?:T.Vector3;look?:ReturnType<typeof daylightLook>}){
+  const uniforms=useMemo(()=>({horizon:{value:new T.Color(horizon)},zenith:{value:new T.Color(zenith)},sunDir:{value:new T.Vector3()},phase:{value:new T.Vector3()}}),[horizon,zenith]);
   const sky=useMemo(()=>[new T.Color(horizon),new T.Color('#172b38'),new T.Color(zenith),new T.Color('#101c38')],[horizon,zenith]);
   useFrame(()=>{
+    if(axis){
+      uniforms.sunDir.value.copy(axis);
+      uniforms.phase.value.set(look?.warmth??1,look?.daylight??1,look?.direct??1);
+    }
     if(elevation!==undefined){
       skyColour(uniforms.horizon.value,daylightColours.horizon,elevation);
       skyColour(uniforms.zenith.value,daylightColours.zenith,elevation);return;
@@ -62,10 +68,12 @@ function Sky({horizon,zenith,dusk,elevation}:{horizon:string;zenith:string;dusk?
         vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
         gl_Position=clip.xyww;
       }`}
-      fragmentShader={`uniform vec3 horizon; uniform vec3 zenith; varying vec3 direction;
+      fragmentShader={`uniform vec3 horizon,zenith,sunDir,phase; varying vec3 direction;
+        ${axis?eveningSky:''}
         void main(){
           float h=smoothstep(-.02,.65,normalize(direction).y);
-          gl_FragColor=vec4(mix(horizon,zenith,h),1.);
+          vec3 base=mix(horizon,zenith,h);
+          gl_FragColor=vec4(${axis?'litSky(normalize(direction),sunDir,base,phase)':'base'},1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`}/>
@@ -219,7 +227,12 @@ function Rig({areas,data,selectedVenue,context,onFocus,shot,rotate,rain,language
   const controls=useRef<ComponentRef<typeof OrbitControls>>(null);
   const seated=chapter===null&&(shot.section!==undefined||shot.view==='seat'&&shot.preset===true);
   const gaze=useRef({yaw:0,pitch:0,fov:55});
-  useEffect(()=>{gaze.current={yaw:0,pitch:0,fov:shot.destination==='rla'?56:51};invalidate();},[shot,invalidate]);
+  const lastSeat=useRef<number|null>(null);
+  useEffect(()=>{
+    if(!seated||lastSeat.current===shot.serial)return;
+    lastSeat.current=shot.serial;
+    gaze.current={yaw:0,pitch:0,fov:shot.destination==='rla'?56:51};invalidate();
+  },[shot,seated,invalidate]);
   const [transitioning,setTransitioning]=useState(true);
   const manual=useRef(false);
   const readFocus=useMemo(()=>trackCameraFocus(areas,selectedVenue,context),[areas,selectedVenue,context]);
@@ -269,6 +282,13 @@ function Rig({areas,data,selectedVenue,context,onFocus,shot,rotate,rain,language
     return ()=>{element.removeEventListener('keydown',keyboard);element.removeEventListener('pointerdown',down);element.removeEventListener('pointermove',move);element.removeEventListener('pointerup',release);element.removeEventListener('pointercancel',release);element.removeEventListener('wheel',wheel);};
   },[camera,gl,language,onInteract,invalidate,seated,chapter]);
   const destination=useMemo(()=>{
+    if(shot.storm){
+      const centre=destinations.find(d=>d.id===shot.destination)?.target??cameras.hero.target;
+      const distance=Math.min(360,Math.max(165,150*size.height/size.width));
+      const rise=.185*distance*Math.min(1,1.3*size.width/size.height);
+      const target=new T.Vector3(featured?.x??centre[0],48+rise,featured?.z??centre[2]);
+      return {target,offset:new T.Spherical().setFromVector3(new T.Vector3(-.48*distance,-rise,.88*distance))};
+    }
     if(shot.home){
       const {target,offset}=homeCamera(size.width/size.height,window.matchMedia('(orientation: portrait)').matches);
       return {target:new T.Vector3(...target),offset:new T.Spherical().setFromVector3(new T.Vector3(...offset))};
@@ -303,8 +323,8 @@ function Rig({areas,data,selectedVenue,context,onFocus,shot,rotate,rain,language
   const firstFrame=useRef(true);
   const cut=useRef(false);
   useLayoutEffect(()=>{cut.current=false;invalidate();},[chapter,invalidate]);
-  useEffect(()=>{firstFrame.current=true;setTransitioning(true);invalidate();},[shot.section,chapter,invalidate]);
-  useEffect(()=>{if(chapter===null&&camera instanceof T.PerspectiveCamera){camera.fov=43;camera.updateProjectionMatrix();}},[camera,chapter,seated]);
+  useLayoutEffect(()=>{firstFrame.current=true;setTransitioning(true);invalidate();},[shot.section,shot.storm,chapter,invalidate]);
+  useEffect(()=>{if(chapter===null&&camera instanceof T.PerspectiveCamera){camera.fov=shot.storm?49:43;camera.updateProjectionMatrix();invalidate();}},[camera,chapter,seated,shot.storm,invalidate]);
   useFrame((_,delta)=>{
     const orbit=controls.current;
     if(!orbit)return;
@@ -360,7 +380,10 @@ function Rig({areas,data,selectedVenue,context,onFocus,shot,rotate,rain,language
         if(focus!==lastFocus.current){lastFocus.current=focus;onFocus(focus);}
       }
       const near=T.MathUtils.clamp(distance*.01,.1,12);
-      if(Math.abs(camera.near-near)>.01){camera.near=near;camera.updateProjectionMatrix();}
+      const far=shot.storm&&chapter===null?distance*1.65+235:4000;
+      if(Math.abs(camera.near-near)>.01||Math.abs(camera.far-far)>.1){
+        camera.near=near;camera.far=far;camera.updateProjectionMatrix();
+      }
       if(scene.fog instanceof T.Fog){
         scene.fog.near=distance+(rain?18:65);
         scene.fog.far=scene.fog.near+(rain?210:450)+distance*.65;
@@ -369,11 +392,10 @@ function Rig({areas,data,selectedVenue,context,onFocus,shot,rotate,rain,language
   });
   // A preset owns the camera until it settles; orbit must not keep nudging its
   // position away from the completion threshold. Disable residual damping too.
-  return <OrbitControls ref={controls} enabled={chapter===null&&!seated} makeDefault zoomToCursor screenSpacePanning={false} enableDamping={!transitioning&&chapter===null} dampingFactor={.075} minDistance={1.5} maxDistance={2700} maxPolarAngle={Math.PI*.488} autoRotate={rotate&&!transitioning&&chapter===null&&!seated} autoRotateSpeed={.45} zoomSpeed={.7} target={cameras.hero.target} onStart={()=>{manual.current=true;setTransitioning(false);onInteract();}}/>;
+  return <OrbitControls ref={controls} enabled={chapter===null&&!seated} makeDefault zoomToCursor screenSpacePanning={false} enableDamping={!transitioning&&chapter===null} dampingFactor={.075} minDistance={1.5} maxDistance={2700} maxPolarAngle={Math.PI*(shot.storm ? .61 : .488)} autoRotate={rotate&&!transitioning&&chapter===null&&!seated} autoRotateSpeed={.45} zoomSpeed={.7} target={cameras.hero.target} onStart={()=>{manual.current=true;setTransitioning(false);onInteract();}}/>;
 }
 
 function Scene({matchAudio,movingSun,shadowCourt,onFilmPrepared,onFocus,data,shot,light:atlasLight,compareStands,closedStudyRoof:atlasRoof,rotate,context,crowd,markers,rally,ready,onProgress,onFailure,onSelect,onReady,onInteract,canvasRef,compassRef,language,theme,sun:atlasSun,onShade,onRoof,reducedMotion,chapter,playing,onCut}:FocusProps&LoadingProps&{matchAudio:MatchAudio|null;movingSun:boolean;shadowCourt?:string|null;onFilmPrepared:()=>void;ready:boolean;compareStands:boolean;closedStudyRoof:boolean;data:ContextData;shot:Shot;light:Light;rotate:boolean;context:boolean;crowd:boolean;markers:boolean;rally:boolean;onSelect:(id:string,court?:string)=>void;onReady:(seats:number)=>void;onInteract:()=>void;compassRef:React.RefObject<HTMLElement|null>;canvasRef:React.RefObject<HTMLCanvasElement|null>;language:Language;theme:Theme;sun:Sun;onShade:(result:ShadeResult|null)=>void;reducedMotion:boolean;onRoof:(status:RoofStatus)=>void}&FilmProps){
-  const tr=getTranslator(language);
   const compactViewport=useThree(s=>s.size.width<800);
   const filmTime=useRef(0),filmTick=useRef<number|null>(null);
   const take=chapter!==null?film[chapter]:undefined;
@@ -433,28 +455,44 @@ function Scene({matchAudio,movingSun,shadowCourt,onFilmPrepared,onFocus,data,sho
     return target;
   },[courts,lightingCourt,selectedVenue,groundsShadow]);
   const ink=!take&&theme==='ink', rain=light==='rain';
+  const evening=!take&&!ink&&light==='golden'&&selectedVenue==='rla'&&shot.section!==undefined;
+  const atmosphere=!take&&!ink&&(!!sun||light==='golden');
+  const look=sun?daylightLook(sun.elevation):undefined;
   const floodPower=light==='night'?1:sun?1-T.MathUtils.smoothstep(sun.elevation,-1,7):0;
-  const bg=rain?(ink?'#dde3df':'#aebcc3'):ink?'#f3f0e6':night?'#172b38':golden?'#d6c5ab':'#cbdde9';
+  const bg=rain?(ink?'#dde3df':shot.storm?'#0d121d':'#485769'):ink?'#f3f0e6':night?'#172b38':golden?'#d6c5ab':'#cbdde9';
   const fill=useRef<T.HemisphereLight>(null),keyLight=useRef<T.DirectionalLight>(null);
   const shadowSize=groundsShadow?(compactViewport?2048:4096):sun?(movingSun?(compactViewport?1024:2048):(compactViewport?2048:4096)):2048;
   const sunPosition=useMemo(()=>{
     const distance=groundsShadow?1000:sun?300:golden?Math.hypot(65,24,38):Math.hypot(40,80,30);
-    const axis=sun?new T.Vector3(...sun.direction):new T.Vector3(golden?-65:-40,golden?24:80,golden?38:-30);
-    return lightTarget.position.clone().addScaledVector(axis.normalize(),distance);
-  },[groundsShadow,sun,golden,lightTarget]);
+    const axis=sun?new T.Vector3(...sun.direction):evening?eveningSun:new T.Vector3(golden?-65:-40,golden?24:80,golden?38:-30);
+    return lightTarget.position.clone().addScaledVector(axis.clone().normalize(),distance);
+  },[groundsShadow,sun,golden,evening,lightTarget]);
+  const skyAxis=useMemo(()=>sunPosition.clone().sub(lightTarget.position).normalize(),[sunPosition,lightTarget]);
   useLayoutEffect(()=>{
     // Three allocates the shadow target once. Resize it with the texture sampling grid.
-    keyLight.current?.shadow.map?.setSize(shadowSize,shadowSize);
-  },[shadowSize]);
-  const palette=useMemo(()=>['#e4eff8','#8299c3','#b1a788','#26362e','#ffd4a0','#acbfdf','#d6c5ab','#172b38'].map(c=>new T.Color(c)),[]);
+    const shadow=keyLight.current?.shadow;
+    if(!shadow)return;
+    // Keep the light layout stable in rain. A new light still needs one valid
+    // depth texture, but the overcast sky casts no directional shadows.
+    if(!rain){
+      shadow.mapSize.set(shadowSize,shadowSize);
+      shadow.map?.setSize(shadowSize,shadowSize);
+    }else if(!shadow.map)shadow.mapSize.set(1,1);
+    if(!shadow.map)shadow.needsUpdate=true;
+  },[shadowSize,rain,groundsShadow,dusk,sun!==null]);
+  const palette=useMemo(()=>['#e4eff8','#8299c3','#b1a788','#26362e','#ffd4a0','#acbfdf','#d6c5ab','#172b38','#b9cdfb','#ffb467'].map(c=>new T.Color(c)),[]);
   useFrame(({scene})=>{
-    if(sun&&!ink&&fill.current&&keyLight.current){
+    if(sun&&look&&!ink&&fill.current&&keyLight.current){
       const daylight=T.MathUtils.smoothstep(sun.elevation,-6,8);
-      fill.current.color.lerpColors(palette[1],palette[0],daylight);
+      fill.current.color.lerpColors(palette[1],palette[0],daylight).lerp(palette[8],look.warmth*.7);
       fill.current.groundColor.lerpColors(palette[3],palette[2],daylight);
       fill.current.intensity=T.MathUtils.lerp(.7,1,daylight);
       skyColour(keyLight.current.color,daylightColours.sunlight,sun.elevation);
-      keyLight.current.intensity=Math.max(0,Math.sin(T.MathUtils.degToRad(sun.elevation))*3.3);
+      keyLight.current.color.lerp(palette[9],look.warmth*.65);
+      // While the roof travels the moving geometry casts its own shadows.
+      // Once sealed, exclude sunlight leaking through seams in the model.
+      const sheltered=closedStudyRoof&&inBowl&&roofs.status==='closed';
+      keyLight.current.intensity=sheltered?0:Math.max(0,Math.sin(T.MathUtils.degToRad(sun.elevation))*3.3);
       if(scene.background instanceof T.Color)skyColour(scene.background,daylightColours.horizon,sun.elevation);
       if(scene.fog instanceof T.Fog)skyColour(scene.fog.color,daylightColours.horizon,sun.elevation);
       return;
@@ -472,20 +510,19 @@ function Scene({matchAudio,movingSun,shadowCourt,onFilmPrepared,onFocus,data,sho
   return <>
     <color key={dusk?'dusk-bg':sun?'solar-bg':'bg'} attach="background" args={[bg]}/><fog key={dusk?'dusk-fog':sun?'solar-fog':'fog'} attach="fog" args={[bg,120,650]}/>
     {ink&&<InkLandscape/>}
-    {ink ? <SceneEffects/> : <Sky key={dusk?'dusk-sky':sun?'solar-sky':'sky'} elevation={sun?.elevation} dusk={dusk} horizon={bg} zenith={night?'#101c38':rain?'#8297ac':golden?'#8daabd':'#70abd7'}/>}
-    <hemisphereLight ref={fill} key={dusk?'dusk-fill':sun?'solar-fill':'fill'} args={[night?'#8299c3':'#e4eff8',night?'#26362e':rain?'#81959b':'#b1a788',night?.85:rain?1.8:sun?1.0:golden?1.35:1.75]}/>
-    <directionalLight ref={keyLight} target={lightTarget} key={groundsShadow?'grounds-sun':dusk?'dusk-key':sun?'solar':'mood'} position={sunPosition} color={rain?'#c5dcf2':golden?'#ffd4a0':'#fff0d8'} intensity={rain?.4:sun?(sun.aboveHorizon?Math.max(.3,Math.sin(sun.elevation*Math.PI/180)*3.3):0):night?.1:golden?2.6:2.05} castShadow={!rain} shadow-mapSize={[shadowSize,shadowSize]} shadow-camera-left={-shadowExtent} shadow-camera-right={shadowExtent} shadow-camera-top={shadowExtent} shadow-camera-bottom={-shadowExtent} shadow-camera-far={groundsShadow?2000:700} shadow-normalBias={.04} shadow-bias={-.00005}/>
+    {ink ? <SceneEffects/> : !rain&&<Sky key={sun?'solar-sky':atmosphere?'evening-sky':dusk?'dusk-sky':'sky'} axis={atmosphere?skyAxis:undefined} look={look} elevation={sun?.elevation} dusk={dusk} horizon={bg} zenith={night?'#101c38':golden?'#8daabd':'#70abd7'}/>}
+    {atmosphere&&<SunAtmosphere sun={keyLight} look={look} compact={compactViewport} reducedMotion={reducedMotion}/>}
+    <hemisphereLight ref={fill} key={dusk?'dusk-fill':sun?'solar-fill':'fill'} args={[night?'#8299c3':evening?'#b9cdfb':'#e4eff8',night?'#26362e':rain?'#81959b':evening?'#c19b89':'#b1a788',night?.85:rain?1.8:sun?1.0:evening?1.55:golden?1.35:1.75]}/>
+    <directionalLight ref={keyLight} target={lightTarget} key={groundsShadow?'grounds-sun':dusk?'dusk-key':sun?'solar':'mood'} position={sunPosition} color={rain?(shot.storm&&!ink?'#ffac73':'#c5dcf2'):evening?'#ffb467':golden?'#ffd4a0':'#fff0d8'} intensity={rain?.4:sun?(sun.aboveHorizon?Math.max(.3,Math.sin(sun.elevation*Math.PI/180)*3.3):0):night?.1:evening?4.3:golden?2.6:2.05} castShadow shadow-intensity={rain?0:1} shadow-autoUpdate={!rain} shadow-mapSize={[shadowSize,shadowSize]} shadow-camera-left={-shadowExtent} shadow-camera-right={shadowExtent} shadow-camera-top={shadowExtent} shadow-camera-bottom={-shadowExtent} shadow-camera-far={groundsShadow?2000:700} shadow-normalBias={.04} shadow-bias={-.00005}/>
     {night&&selectedVenue==='1573'&&shot.view==='seat'&&<><pointLight position={[lightTarget.position.x-18,18,lightTarget.position.z]} intensity={shot.destination&&shot.destination!=='1573'?560:1600} distance={85} decay={2} color="#e7f2ff"/><pointLight position={[lightTarget.position.x+18,18,lightTarget.position.z]} intensity={shot.destination&&shot.destination!=='1573'?560:1600} distance={85} decay={2} color="#fff0d6"/><pointLight position={[lightTarget.position.x,17,lightTarget.position.z-22]} intensity={shot.destination&&shot.destination!=='1573'?385:1100} distance={65} decay={2}/><pointLight position={[lightTarget.position.x,17,lightTarget.position.z+22]} intensity={shot.destination&&shot.destination!=='1573'?385:1100} distance={65} decay={2}/></>}
-    {featured&&inBowl&&(rain||night||closedStudyRoof)&&<spotLight target={lightTarget} position={[featured.x+12,14,featured.z+8]} angle={1.06} penumbra={.56} color="#f4f5ec" intensity={1700} distance={75} decay={2} castShadow shadow-mapSize={[1024,1024]} shadow-normalBias={.025}/>}
+    {featured&&inBowl&&(floodPower>0||closedStudyRoof)&&<spotLight target={lightTarget} position={[featured.x+12,14,featured.z+8]} angle={1.06} penumbra={.56} color="#f4f5ec" intensity={1700*(closedStudyRoof?1:floodPower)} distance={75} decay={2} castShadow shadow-mapSize={[1024,1024]} shadow-normalBias={.025}/>}
     <World {...{track,selectedVenue,data,light,crowd,closedStudyRoof,onReady,onProgress,onFailure,sun,onShade,roofs,reducedMotion,onRoof}} panorama={!!shot.home||(!shot.destination&&(shot.view==='ao'||shot.view==='precinct'))||chapter!==null} crowdMoving={!reducedMotion&&(chapter===null||playing)} compareStands={compareStands&&selectedVenue==='1573'} context={showPrecinct}/>
-    {(dusk||sun||floodPower>0||rain||closedStudyRoof)&&<CourtFloodlights dusk={dusk} data={data} night={floodPower} covered={!!dusk||rain||closedStudyRoof} venue={selectedVenue} surroundings={showPrecinct}/>}
+    <CourtFloodlights dusk={dusk} data={data} night={floodPower} covered={!!dusk||rain||closedStudyRoof} venue={selectedVenue} surroundings={showPrecinct}/>
     <primitive object={lightTarget}/>
     {(take||(ready&&venueVisible('kia',selectedVenue,showPrecinct)))&&<PrecinctAssets visible={venueVisible('kia',selectedVenue,showPrecinct)} onSettled={setKiaSettled}/>}
     {ready&&take&&kiaSettled&&<Suspense fallback={null}><PrepareFilm onPrepared={onFilmPrepared}/></Suspense>}
     {ready&&<Suspense fallback={null}><CourtStaff courts={courts} venue={selectedVenue} surroundings={showPrecinct}/></Suspense>}
     {ready&&showPrecinct&&crowd&&<Visitors data={data} visible/>}
-    {rain&&<Rain ink={ink} roofs={roofs} filmTime={track?.seconds}/>}
-    {rain&&<Storm audio={matchAudio} active={!reducedMotion&&(chapter===null||playing)}/>}
     {markers&&courts.filter(c=>venueVisible(c.venue,selectedVenue,showPrecinct)).map(c=>{
       const name=language==='zh'?c.zh:c.en;
       return <Html key={c.key} position={[c.x,c.y+3,c.z-10]} center zIndexRange={[10,0]}>
@@ -500,6 +537,9 @@ function Scene({matchAudio,movingSun,shadowCourt,onFilmPrepared,onFocus,data,sho
         focus={take?take.venue:shadowCourt===undefined?featured?.key:shadowCourt}/>
     </Suspense>}
     <Rig context={showPrecinct} {...{data,areas,selectedVenue,onFocus,shot,rotate,rain,language,onInteract,canvasRef,compassRef,featured,chapter,playing,onCut,filmTime}}/>
+    {rain&&<Rain ink={ink} distant={!!shot.storm} roofs={roofs} reducedMotion={reducedMotion} filmTime={track?.seconds}/>}
+    {rain&&<Storm light={keyLight} fill={fill} audio={matchAudio} active={ready&&(chapter===null||playing)}
+      reducedMotion={reducedMotion} ink={ink} view={!!shot.storm}/>}
   </>;
 }
 
@@ -513,7 +553,8 @@ export default function ArenaScene({onFailure,reducedMotion,...props}:ArenaScene
     return ()=>node.removeEventListener('webglcontextlost',onFailure);
   },[onFailure]);
   const animated=props.chapter!==null?props.playing:props.rally||props.rotate||(!reducedMotion&&(props.light==='rain'||props.crowd));
-  return <Canvas ref={connect} frameloop={animated?'always':'demand'} shadows camera={{position:cameras.hero.position,fov:43,near:.1,far:4000}} dpr={props.movingSun?1:[1,1.5]}
+  const rainy=props.chapter===null&&props.light==='rain';
+  return <Canvas ref={connect} frameloop={animated?'always':'demand'} shadows camera={{position:cameras.hero.position,fov:43,near:.1,far:4000}} dpr={props.movingSun?1:[1,rainy?1.25:1.5]}
     gl={{antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'}}
     onCreated={({gl})=>{gl.toneMapping=T.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;}}>
     <Scene {...props} onFailure={onFailure} reducedMotion={reducedMotion}/>

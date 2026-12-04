@@ -147,7 +147,17 @@ export default function ArenaExperience(){
     setFocusKey(key);
   },[]);
   const [light,setLight]=useState<Light>('golden');
+  const [watchStorm,setWatchStorm]=useState(false);
+  const stormView=light==='rain'&&watchStorm;
+  // Temporary exterior camera. Keep the original section, date and preset
+  // so the visitor can go straight back under the roof.
+  const sceneShot=useMemo<Shot>(()=>stormView?{
+    view:'hero',destination:shot.destination??'rla',court:shot.court,serial:shot.serial,storm:true,
+  }:shot,[shot,stormView]);
   const [solarDate,setSolarDate]=useState<SolarDate>({...openingDay,minutes:17*60+10});
+  // Keep the initial still in daylight. The first tour starts at dawn unless
+  // the visitor has already picked a time or followed a timed seat link.
+  const [timeChosen,setTimeChosen]=useState(false);
   const [studyClosed,setStudyClosed]=useState(false),[sunPlaying,setSunPlaying]=useState(false);
   const [shade,setShade]=useState<ShadeResult|null>(null);
   const [rotate,setRotate]=useState(false),[context,setContext]=useState(true),[crowd,setCrowd]=useState(true);
@@ -175,10 +185,15 @@ export default function ArenaExperience(){
   const studyVisible=panel==='sections'||(seatedStudy&&!cinema&&!panel);
   const clockVisible=panel==='sections'||(!cinema&&!panel&&light==='solar');
   const visibility=useSeatDaylight(studyVisible);
-  const study={...visibility,date:solarDate,closed:studyClosed,playing:sunPlaying,
-    setClosed:setStudyClosed,setDate:(date:SolarDate)=>{setSolarDate(date);setSunPlaying(false);},
+  const fromMorning=!timeChosen||solarDate.minutes>=lastMinute;
+  const study={...visibility,date:solarDate,closed:studyClosed,playing:sunPlaying,fromMorning,
+    setClosed:setStudyClosed,setDate:(date:SolarDate)=>{
+      if(date.minutes!==solarDate.minutes)setTimeChosen(true);
+      setSolarDate(date);setSunPlaying(false);
+    },
     toggle:()=>{
-      if(!sunPlaying&&solarDate.minutes>=lastMinute)setSolarDate(d=>({...d,minutes:firstMinute}));
+      if(!sunPlaying&&fromMorning)setSolarDate(d=>({...d,minutes:firstMinute}));
+      setTimeChosen(true);
       setSunPlaying(p=>!p);
     }};
   useEffect(()=>{
@@ -215,6 +230,18 @@ export default function ArenaExperience(){
     history.replaceState(history.state,'',url);
   },[seatedStudy,sunPlaying,solarDate,studyClosed,shot.serial]);
 
+  // Keep the artistic preview shareable without changing ordinary seat links.
+  useEffect(()=>{
+    if(!interactive)return;
+    const url=new URL(window.location.href);
+    if(light==='rain')url.searchParams.set('light','rain');
+    else if(shot.destination==='rla'&&shot.section!==undefined&&light==='golden')url.searchParams.set('light','golden');
+    else url.searchParams.delete('light');
+    if(light==='rain')url.searchParams.set('storm',stormView?'1':'0');
+    else url.searchParams.delete('storm');
+    if(url.href!==window.location.href)history.replaceState(history.state,'',url);
+  },[interactive,shot,light,stormView]);
+
   useEffect(()=>{
     const query=new URLSearchParams(window.location.search);
     setInteractive(true);
@@ -230,13 +257,19 @@ export default function ArenaExperience(){
     const preset=views.find(v=>v.id===query.get('view'))?.id;
     if(isRoofed(arena)){
       const choice=seatSections[arena].find(s=>String(s.id)===sectionId)??(preset==='seat'?baselineSection(arena):undefined);
-      if(choice){setLight('solar');setSolarDate(readSeatDate(query));setStudyClosed(query.get('roof')==='closed');}
+      if(choice){setLight(arena==='rla'&&query.get('light')==='golden'?'golden':'solar');setSolarDate(readSeatDate(query));setTimeChosen(query.has('time'));setStudyClosed(query.get('roof')==='closed');}
       else {setLight('day');setSolarDate(openingDay);}
       setSeatVenue(arena);setSection(choice?.id??null);
       setShot(choice?{view:'seat',serial:1,destination:arena,section:choice.id}:{view:preset??'hero',preset:!!preset,destination:arena,court,serial:1});
     }else if(arena&&destinations.some(d=>d.id===arena)){
       setLight('day');setSolarDate(openingDay);
       setShot({view:preset??(court||arena==='1573'?'hero':'ao'),preset:!!preset,destination:arena,court,serial:1});
+    }
+    if(query.get('light')==='rain'){
+      // Older aerial rain links point down at the courts and show no sky.
+      // Honour explicit return views and links to a particular seat.
+      const storm=query.get('storm');
+      setLight('rain');setWatchStorm(storm===null ? !sectionId&&preset!=='seat' : storm==='1');
     }
     try{
       const savedTheme=localStorage.getItem('1573-arena-theme');
@@ -268,6 +301,7 @@ export default function ArenaExperience(){
   }
   const navigate=useCallback((next:Omit<Shot,'serial'>)=>{
     unlockSound();
+    setWatchStorm(false);
     const url=new URL(window.location.href);
     for(const key of ['arena','section','view','date','time','roof'])url.searchParams.delete(key);
     url.searchParams.delete('court');url.searchParams.delete('end');
@@ -407,6 +441,7 @@ export default function ArenaExperience(){
   }else if(shot.view==='ao')caption=tr('澳网全景');
   else if(shot.view==='precinct')caption=tr('西区场馆与练习场');
   else if(currentSeat)caption=currentSeat;
+  if(stormView)caption=tr('雷暴视角');
   const close=()=>setPanel(null);
   const heading=panel==='autographs'?tr('签名攻略'):panel==='sections'?tr('座区指南'):panel==='settings'?tr('场景设置'):panel==='venues'?tr('选择场馆'):panel==='detail'&&detail?tr(detail.title):tr('关于模型');
   const staticView=shot.home?'home-aerial':shot.view;
@@ -434,18 +469,30 @@ export default function ArenaExperience(){
     <section className={styles.stage} aria-label={tr('墨尔本公园场馆探索')}
       onPointerUpCapture={event=>{if(!(event.target as Element).closest('[data-match-sound]'))unlockSound();}}
       onKeyDownCapture={event=>{if(!(event.target as Element).closest('[data-match-sound]'))unlockSound();}}>
-      {!cinema&&ready&&light==='rain'&&!isRoofed(venue?.id)&&<button className={styles.weatherLink} onClick={()=>navigate({view:'ao',destination:'mca'})}><Icon name="rain"/>{tr('查看玛格丽特球场屋顶')}<Icon name="next"/></button>}
+      {!cinema&&ready&&light==='rain'&&<div className={styles.weatherLinks}>
+        <button onClick={()=>{setRotate(false);setWatchStorm(!stormView);}}>
+          <Icon name={stormView?'previous':'bolt'}/>{tr(stormView?'返回原视角':'观看雷暴')}
+        </button>
+        {!stormView&&!isRoofed(venue?.id)&&<button onClick={()=>navigate({view:'ao',destination:'mca'})}><Icon name="rain"/>{tr('查看玛格丽特球场屋顶')}<Icon name="next"/></button>}
+      </div>}
       {!presentable&&<picture className={styles.poster}>
         <source media="(orientation: portrait)" srcSet={`/images/court-atlas/${staticView}-portrait.webp`}/>
         <img src={`/images/court-atlas/${staticView}.webp`} alt={tr(activeView.label)} fetchPriority="high"/>
       </picture>}
       {!failure&&data&&<div className={styles.viewport}>
-        <SceneBoundary onFailure={onFailure}><Suspense fallback={null}><ArenaScene matchAudio={matchSound.audio} onFilmPrepared={onFilmPrepared} shadowCourt={shadowCourt} movingSun={sunPlaying&&light==='solar'&&!cinema} onFocus={onFocus} {...{data,shot,light,rotate,crowd,ready,onProgress,onSelect,onReady,onInteract,language,theme,sun,onFailure,reducedMotion,compassRef,onCut}} rally={cinema?playing&&presentable:rally} compareStands={showStandComparison&&panel==='settings'} closedStudyRoof={light==='solar'&&seatedStudy&&studyClosed} chapter={cinema?chapter:null} playing={cinema&&playing&&presentable} context={cinema||context} onRoof={setRoof} markers={markers&&!cinema} onShade={setShade} canvasRef={canvas}/></Suspense></SceneBoundary>
+        <SceneBoundary onFailure={onFailure}><Suspense fallback={null}><ArenaScene matchAudio={matchSound.audio} onFilmPrepared={onFilmPrepared} shadowCourt={shadowCourt} movingSun={sunPlaying&&light==='solar'&&!cinema} onFocus={onFocus} {...{data,shot:sceneShot,light,rotate,crowd,ready,onProgress,onSelect,onReady,onInteract,language,theme,sun,onFailure,reducedMotion,compassRef,onCut}} rally={cinema?playing&&presentable:rally} compareStands={showStandComparison&&panel==='settings'} closedStudyRoof={light==='solar'&&seatedStudy&&studyClosed} chapter={cinema?chapter:null} playing={cinema&&playing&&presentable} context={cinema||context} onRoof={setRoof} markers={markers&&!cinema} onShade={setShade} canvasRef={canvas}/></Suspense></SceneBoundary>
       </div>}
       <div className={styles.shade}/>
       {!cinema&&!loading&&<div className={styles.stageBar}>
         {!failure&&<StageLighting light={light} minutes={solarDate.minutes} language={language} interactive={interactive}
-          onPreset={preset=>{unlockSound();setSunPlaying(false);setLight(preset);}}>
+          onPreset={preset=>{
+            unlockSound();setSunPlaying(false);
+            // A plan view and a covered seat can both hide the entire sky.
+            // Keep the original shot available via Back to view.
+            setWatchStorm(preset==='rain');
+            if(preset==='rain')setRotate(false);
+            setLight(preset);
+          }}>
           <SeatDaylight compact language={language} active={light==='solar'} activate={activateClock}
             venue={seatedStudy&&isRoofed(shot.destination)?shot.destination:undefined} id={seatedStudy?shot.section:undefined}
             study={{...study,setDate:date=>{activateClock();setShade(null);study.setDate(date);},toggle:()=>{activateClock();study.toggle();}}}
@@ -499,14 +546,14 @@ export default function ArenaExperience(){
       {theme==='ink'&&ready&&!cinema&&<span className={styles.inkNote}>{tr('远山为艺术化背景，并非当地地貌。')}</span>}
     </section>
     {!cinema&&<nav className={styles.cameraNav} aria-labelledby="camera-heading">
-      <div className={styles.railHeading}><h2 id="camera-heading">{tr('相机视角')}</h2>{ready&&<p className={styles.gesture}><span className={styles.north} title={tr('地理北向参考 · 8°')}><i ref={compassRef}/>N</span><Icon name="mouse"/><span>{tr(shot.section===undefined?'拖动旋转 · 滚轮缩放':'拖动环顾 · 滚轮缩放')}</span><b>{tr(shot.section===undefined?'拖动旋转 · 双指缩放':'拖动环顾看台')}</b></p>}</div>
-      <div ref={cameraStrip} className={styles.filmstrip}>{views.map((view,index)=><button className={styles.cameraCard} key={view.id} aria-label={tr(view.label)} aria-pressed={shot.view===view.id} title={`${tr(view.label)} · ${view.id==='seat'&&nearestSeatCourt?nearestSeatCourt[language]:subjectCourt?.[language]??tr(subjectVenue?.name??'墨尔本公园')} (${index+1})`} onClick={()=>selectView(view.id)}>
+      <div className={styles.railHeading}><h2 id="camera-heading">{tr('相机视角')}</h2>{ready&&<p className={styles.gesture}><span className={styles.north} title={tr('地理北向参考 · 8°')}><i ref={compassRef}/>N</span><Icon name="mouse"/><span>{tr(sceneShot.section===undefined?'拖动旋转 · 滚轮缩放':'拖动环顾 · 滚轮缩放')}</span><b>{tr(sceneShot.section===undefined?'拖动旋转 · 双指缩放':'拖动环顾看台')}</b></p>}</div>
+      <div ref={cameraStrip} className={styles.filmstrip}>{views.map((view,index)=><button className={styles.cameraCard} key={view.id} aria-label={tr(view.label)} aria-pressed={!stormView&&shot.view===view.id} title={`${tr(view.label)} · ${view.id==='seat'&&nearestSeatCourt?nearestSeatCourt[language]:subjectCourt?.[language]??tr(subjectVenue?.name??'墨尔本公园')} (${index+1})`} onClick={()=>selectView(view.id)}>
         <span aria-hidden="true" className={styles.thumb} style={!cameraImage?undefined:{
           backgroundImage:`url(${cameraImage})`,
           backgroundSize:`${views.length*100}% 100%`,
           backgroundPosition:`${index*100/(views.length-1)}% 0`,
         }}><kbd>{index+1}</kbd></span>
-        <span className={styles.cardLabel}>{tr(view.label)}{shot.view===view.id&&<Icon name="check"/>}</span>
+        <span className={styles.cardLabel}>{tr(view.label)}{!stormView&&shot.view===view.id&&<Icon name="check"/>}</span>
       </button>)}</div>
     </nav>}
     {panel&&<Drawer title={heading} closeLabel={tr('关闭')} onClose={close} seating={panel==='sections'} wide={panel==='sections'||panel==='venues'}>
@@ -532,7 +579,7 @@ export default function ArenaExperience(){
           <label className={styles.switch}><span>{tr('球员回合')}</span><input type="checkbox" checked={rally} onChange={e=>setRally(e.target.checked)}/></label>
         </fieldset>
         <button className={styles.solarButton} disabled={!!failure} aria-pressed={light==='solar'} aria-expanded={light==='solar'} onClick={setSolar}><Icon name="solar"/>{tr('夏日日照')}<span aria-hidden="true">{light==='solar'?'−':'+'}</span></button>
-        {light==='solar'&&(isRoofed(captionVenueId)?<button className={styles.guideLink} onClick={openSeats}>{tr('选择座区')}<Icon name="seat"/></button>:<SunControls date={solarDate} onChange={date=>{setShade(null);setSolarDate(date);}} language={language} shade={shade} onStand={showStandComparison?viewStand:undefined}/>)}
+          {light==='solar'&&(isRoofed(captionVenueId)?<button className={styles.guideLink} onClick={openSeats}>{tr('选择座区')}<Icon name="seat"/></button>:<SunControls date={solarDate} onChange={date=>{setShade(null);study.setDate(date);}} language={language} shade={shade} onStand={showStandComparison?viewStand:undefined}/>)}
         <button className={styles.aboutButton} onClick={()=>setPanel('about')}><Icon name="info"/>{tr('关于模型')}<Icon name="next"/></button>
       </>}
       {panel==='detail'&&detail&&<div className={styles.prose}><p>{tr(detail.description)}</p><button className={styles.textLink} onClick={()=>navigate({view:'hero'})}>{tr('返回场馆全景 ↗')}</button></div>}

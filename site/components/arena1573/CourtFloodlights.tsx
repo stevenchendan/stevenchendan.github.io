@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { useFrame,useThree } from '@react-three/fiber';
 import * as T from 'three';
 import type { ContextData } from './model';
@@ -11,7 +11,9 @@ export default function CourtFloodlights({data,night,covered,venue,surroundings,
   const field = useMemo(()=>courtLighting(data),[data]);
   const power = useMemo(()=>({value:new T.Vector2()}),[]);
   power.value.set(night, Math.max(night, covered ? 1 : 0));
-  useEffect(()=>{
+  // Install once before the first draw. Switching weather then changes uniforms
+  // without replacing the material programs across the entire precinct.
+  useLayoutEffect(()=>{
     const cleanups: (()=>void)[] = [];
     const seen = new WeakSet<T.Object3D>(), materials = new WeakSet<T.Material>();
     function patch(material:T.Material) {
@@ -25,6 +27,16 @@ export default function CourtFloodlights({data,night,covered,venue,surroundings,
         shader.uniforms.matchLightPower = power;
         shader.vertexShader = 'varying vec3 matchWorld;\n'+shader.vertexShader.replace('#include <clipping_planes_vertex>',
           '#include <clipping_planes_vertex>\n matchWorld = cameraPosition + mvPosition.xyz * mat3(viewMatrix);');
+        // Three still filters the map at zero shadow intensity. Skip those taps
+        // in overcast light, leaving any separate night spot shadows intact.
+        shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',`
+          #if NUM_DIR_LIGHT_SHADOWS == 1 && NUM_SPOT_LIGHT_SHADOWS == 0 && NUM_POINT_LIGHT_SHADOWS == 0 && defined(USE_SHADOWMAP)
+            bool useSunShadow = receiveShadow && directionalLightShadows[0].shadowIntensity > 0.;
+            #define receiveShadow useSunShadow
+          #endif
+          #include <lights_fragment_begin>
+          #undef receiveShadow
+        `);
         shader.fragmentShader = 'varying vec3 matchWorld; uniform sampler2D matchLightField; uniform vec4 matchLightBounds; uniform vec2 matchLightPower;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`
           #include <lights_fragment_end>
           if (max(matchLightPower.x,matchLightPower.y)>0.) {

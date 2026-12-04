@@ -129,9 +129,29 @@ City `Bridge` classification survives extraction. Its elevation envelope is rend
 
 Additional browser checks cover eastern courts in Ink wash at 390 × 844 and context/label controls. Regression checks exercise the real Court 18 octagon centre, all eastern court dimensions, rotated footprints, path clipping (crossing, interior and exterior), bridge classification and Blender colour/material/size constraints.
 
+### Sunlight through the day
+
+Open the lighting menu and play Summer sun from any view. The first play starts at 05:00 unless a time was selected or supplied in a seat link. Pause and resume keep the clock position. For a seat example, open `/ao/?arena=rla&section=4&date=2027-01-17&time=05:00`.
+
+In the standard theme all venues and camera views use the same atmospheric lighting during playback, scrubbing and paused inspection. The sky disc, shadows and air follow the calculated Melbourne sun. Low light warms the sky, midday light is clearer and floodlights fade in around dusk. Direct scattering stops below the horizon and inside a fully closed study roof. The seat exposure calculations are independent of these colour choices.
+
+`SunAtmosphere.tsx` samples the directional shadow map along the view ray up to the scene depth. It reconstructs lower-resolution light at court edges and adds a little glow around highlights. Narrow screens use 16 samples per ray instead of 32. The separate Sunset preset uses artistic lighting. Its Rod Laver seat composition deliberately raises the sun to reach part of the court. Use Summer sun for date-specific shade.
+
 ### Rain preset (AGE-281)
 
-Rain sits beside Day, Sunset and Night. It uses cool diffuse daylight, reduced direct light without directional shadows, haze, and a camera-following shower in one Three.js draw call. Both languages and visual themes are supported. Switching modes unmounts the shower; solar analysis remains exclusive. Rain motion freezes for prefers-reduced-motion. This is illustrative weather, with no forecast feed or roof/water collision simulation.
+Rain sits beside Day, Sunset and Night. It uses cool diffuse daylight, haze and a camera-following shower in one Three.js draw call. The GPU animates the drops. Their cached lower limits follow roof movement, visibility and camera position. Reduced motion freezes the shower.
+
+Switching to rain reuses the daylight material programs and pulses the existing key light for lightning. Directional shadow updates stop in overcast light. Covered courts use the shared floodlight field without a second shadow pass. Interactive rain caps the pixel ratio at 1.25. Weather is illustrative.
+
+### Watching a storm
+
+Open `/ao/?arena=rla&light=rain&storm=1`. Selecting Rain frames the low thundercloud above the stadium from any view. **Back to view** restores the previous camera and keeps the rain. A shared link with `storm=0` preserves that choice. Older rain links to a seat still open at the seat, where **Watch storm** offers the exterior view. A closed roof blocks the sky. With reduced motion enabled, one static discharge remains visible and there is no light pulse or thunder.
+
+The reference is [akella’s Bolt](https://github.com/akella/codevember-2026/tree/main/21-bolt). Its [notes](https://akella.github.io/codevember-2026/21/notes.html) explain how narrow channels, scattered light and foreground cloud cover work together. Bolt traces light through moving cloud volumes. This WebGL implementation approximates the distant sky in one draw.
+
+- In `stormSky.ts`, recursive midpoint displacement makes a channel and attached branches. A small canvas stores their brightness. Sampling progressively coarser mip levels spreads that light into a halo and the surrounding cloud bank.
+- Run `node scripts/bake-storm-clouds.mjs` to rebuild `public/data/ao-storm-clouds.webp`. It traces skylight and six embedded light sources through a procedural thunderhead surrounded by smaller clouds. The texture stores skylight, internal illumination, opacity in front of the discharge and total opacity. The shader combines these with the changing channel, glow and rain shaft. This distant projection has no close-range parallax.
+- In `Storm.tsx`, the cell stays anchored while the camera turns. A horizontal discharge forks down through the rain. Its glow fades over 4.6 seconds. The exterior storm camera tilts upward and dims the arena. Regular rain views retain their brighter court lighting. Match audio schedules thunder 1.4 seconds later. Run `node scripts/check-storm.mjs` to check branch continuity, cloud lighting and timing.
 
 Verified production rendering at 1573 and Eastern courts, Classic and Ink wash, English/Chinese labels, 390 × 844 settings, switching Day/Rain and solar exclusivity. Lint, production build/type checking, precinct, solar and rally checks passed.
 

@@ -243,9 +243,14 @@ for(const hz of [12,30,60,144]){
 }
 assert.equal(roofs.advance(true,true,0),'closed');
 const hidden=assemblies[0];
+const allRoofs=roofs.rainLayout;
 hidden.parent.visible=false;
+assert.notEqual(roofs.rainLayout,allRoofs,'Visibility invalidates cached rain heights');
 assert.equal(roofs.rainFloor(hidden.position.x,hidden.position.z),.15,'Hidden venues cannot shelter visible rain');
 hidden.parent.visible=true;
+assert.equal(roofs.rainLayout,allRoofs);
+roofs.bind(context);
+assert.notEqual(roofs.rainLayout,allRoofs,'Rebinding geometry invalidates cached rain heights');
 const filmedRoof=new RoofMotion();
 filmedRoof.bind(context);
 const rainShot=film.find(t=>t.cue==='rain'),nightShot=film.find(t=>t.cue==='nightfall');

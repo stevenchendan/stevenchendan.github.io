@@ -165,6 +165,13 @@ export class RoofMotion {
   private velocity = 0;
   private target = 0;
   private assemblies: ArenaRoof[] = [];
+  // Three venues. Include visibility because hidden buildings cannot shelter rain.
+  private binding = 0;
+  get rainLayout() {
+    let mask = 0;
+    for (const roof of this.assemblies) mask = 2 * mask + Number(roof.visible && roof.parent?.visible);
+    return this.binding * 8 + mask;
+  }
   get moving() { return this.progress !== this.target; }
   get status(): RoofStatus {
     if (this.moving) return this.target ? 'closing' : 'opening';
@@ -172,6 +179,7 @@ export class RoofMotion {
   }
 
   bind(root: T.Group) {
+    this.binding++;
     this.assemblies = [];
     root.traverse(object => {
       if (object instanceof ArenaRoof) {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import {loadArenaModule} from './arena-model-fixture.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const source=fs.readFileSync(path.join(root,'site/components/arena1573/solar.ts'),'utf8');
@@ -12,6 +13,16 @@ const dimensions={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'site/components/arena1573/dimensions.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:dimensions,exports:dimensions.exports});
 vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:solarModule,exports:solarModule.exports,require:(id)=>{assert.equal(id,'./dimensions');return dimensions.exports;}});
 const {summerSun,summerDaylight,sunDirection,clockTime,standSamples,STANDS}=solarModule.exports;
+const {daylightLook}=loadArenaModule('daylightLook');
+for(const month of [1,2])for(let minutes=300;minutes<=1320;minutes++){
+  const sun=summerSun({year:2027,month,day:17,minutes});
+  const look=daylightLook(sun.elevation);
+  assert.equal(look.direct>0,sun.aboveHorizon);
+  assert.equal(look.scatter>0,sun.aboveHorizon);
+  assert.ok(Object.values(look).every(Number.isFinite));
+}
+assert.ok(daylightLook(15).warmth>daylightLook(65).warmth);
+assert.equal(daylightLook(0).scatter,0);
 const close=(a,b,tolerance=1e-9)=>assert.ok(Math.abs(a-b)<tolerance,`${a} != ${b}`);
 
 // Coordinate conventions are critical: east/north directions must be rotated
