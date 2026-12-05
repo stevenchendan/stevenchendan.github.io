@@ -266,10 +266,7 @@ export default function ArenaExperience(){
       setShot({view:preset??(court||arena==='1573'?'hero':'ao'),preset:!!preset,destination:arena,court,serial:1});
     }
     if(query.get('light')==='rain'){
-      // Older aerial rain links point down at the courts and show no sky.
-      // Honour explicit return views and links to a particular seat.
-      const storm=query.get('storm');
-      setLight('rain');setWatchStorm(storm===null ? !sectionId&&preset!=='seat' : storm==='1');
+      setLight('rain');setWatchStorm(query.get('storm')==='1');
     }
     try{
       const savedTheme=localStorage.getItem('1573-arena-theme');
@@ -487,9 +484,9 @@ export default function ArenaExperience(){
         {!failure&&<StageLighting light={light} minutes={solarDate.minutes} language={language} interactive={interactive}
           onPreset={preset=>{
             unlockSound();setSunPlaying(false);
-            // A plan view and a covered seat can both hide the entire sky.
-            // Keep the original shot available via Back to view.
-            setWatchStorm(preset==='rain');
+            // Only Watch storm changes cameras. Re-selecting Rain in that
+            // view also leaves its current framing alone.
+            if(!stormView||preset!=='rain')setWatchStorm(false);
             if(preset==='rain')setRotate(false);
             setLight(preset);
           }}>

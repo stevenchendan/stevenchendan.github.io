@@ -22,7 +22,7 @@ export function copperRoofHeight(x: number) {
   return 10.5 + skirt * (4.5 + fold * 2.8);
 }
 
-function skinHeight(venue: RoofVenue, x: number, centerX: number) {
+export function skinHeight(venue: RoofVenue, x: number, centerX: number) {
   if (venue === 'mca') return copperRoofHeight(centerX + x) + 1.45;
   const span = openings[venue].halfWidth + openings[venue].railOverhang;
   if (venue === 'john') return 27.5 + 1.4 * (1 - Math.abs(x) / span);

@@ -18,7 +18,7 @@ import PrecinctRallies from './PrecinctRallies';
 import PrecinctAssets from './PrecinctAssets';
 import Rain from './Rain';
 import Storm from './Storm';
-import {stormLayout} from './stormSky';
+import {stormLayout,stormSites} from './stormSky';
 import CourtFloodlights from './CourtFloodlights';
 import { athleteModelUrl, athleteMotionUrl } from './athleteKits';
 import { bindSpectators, spectatorImagesSettled } from './seatedCrowd';
@@ -239,7 +239,6 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
   const readFocus=useMemo(()=>trackCameraFocus(areas,selectedVenue,context),[areas,selectedVenue,context]);
   const lastFocus=useRef<string|null|undefined>(undefined);
   useEffect(()=>{lastFocus.current=undefined;onFocus(undefined);},[shot,chapter,onFocus]);
-  useEffect(()=>{manual.current=false;setTransitioning(true);invalidate();},[shot,invalidate]);
   useEffect(()=>{if(!manual.current)setTransitioning(true);},[size.width,size.height]);
   useEffect(()=>{canvasRef.current=gl.domElement;return()=>{canvasRef.current=null;};},[gl,canvasRef]);
   useEffect(()=>{
@@ -321,6 +320,51 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
   const cut=useRef(false);
   useLayoutEffect(()=>{cut.current=false;invalidate();},[chapter,invalidate]);
   useLayoutEffect(()=>{firstFrame.current=true;setTransitioning(true);invalidate();},[shot.section,shot.storm,chapter,invalidate]);
+  // Watch storm is a temporary excursion. A preset alone cannot reproduce
+  // an orbit the visitor has panned, rotated or zoomed. Seats keep their gaze
+  // separately and an explicit navigation always wins over the saved orbit.
+  const previousShot=useRef(shot);
+  const savedOrbit=useRef<{position:T.Vector3;target:T.Vector3;manual:boolean}|null>(null);
+  const placeOrbit=useCallback((position:T.Vector3,target:T.Vector3)=>{
+    const orbit=controls.current;
+    if(!orbit)return;
+    // Consume any remaining drag or pan inertia before restoring the pose.
+    const damping=orbit.enableDamping;
+    orbit.enableDamping=false;
+    orbit.update();
+    orbit.enableDamping=damping;
+    camera.position.copy(position);
+    orbit.target.copy(target);
+    orbit.update();
+    invalidate();
+  },[camera,invalidate]);
+  const wasRaining=useRef(rain);
+  useLayoutEffect(()=>{
+    const starting=rain&&!wasRaining.current;
+    wasRaining.current=rain;
+    const orbit=controls.current;
+    if(starting&&chapter===null&&!seated&&orbit){
+      placeOrbit(camera.position.clone(),orbit.target.clone());
+      setTransitioning(false);
+    }
+  },[rain,chapter,seated,camera,placeOrbit]);
+  useLayoutEffect(()=>{
+    const previous=previousShot.current,orbit=controls.current;
+    previousShot.current=shot;
+    if(previous.serial!==shot.serial)savedOrbit.current=null;
+    else if(shot.storm&&!previous.storm&&orbit){
+      savedOrbit.current={position:camera.position.clone(),target:orbit.target.clone(),manual:manual.current};
+    }
+    const restore=previous.storm&&!shot.storm&&!seated&&orbit?savedOrbit.current:null;
+    if(!shot.storm)savedOrbit.current=null;
+    if(restore){
+      firstFrame.current=false;
+      placeOrbit(restore.position,restore.target);
+    }
+    manual.current=restore?.manual??false;
+    setTransitioning(!restore);
+    invalidate();
+  },[shot,seated,camera,invalidate,placeOrbit]);
   useEffect(()=>{if(chapter===null&&camera instanceof T.PerspectiveCamera){camera.fov=shot.storm?49:43;camera.updateProjectionMatrix();invalidate();}},[camera,chapter,seated,shot.storm,invalidate]);
   useFrame((_,delta)=>{
     const orbit=controls.current;
@@ -425,10 +469,12 @@ function Scene({matchAudio,movingSun,shadowCourt,onFilmPrepared,onFocus,data,sho
   const featured=atVenue.find(c=>c.key===shot.court)??(atVenue.length===1?atVenue[0]:undefined);
   const flash=useMemo(()=>new T.Vector4(0,0,0,-1),[]);
   const aspect=useThree(s=>s.size.width/Math.max(1,s.size.height));
+  const sites=useMemo(()=>stormSites(courts),[courts]);
   const storm=useMemo(()=>{
     const centre=destinations.find(d=>d.id===selectedVenue)?.target??cameras.hero.target;
-    return stormLayout(featured?.x??centre[0],featured?.z??centre[2],aspect);
-  },[featured,selectedVenue,aspect]);
+    const {x,z}=selectedVenue==='all'?sites[0].position:featured??{x:centre[0],z:centre[2]};
+    return stormLayout(sites,x,z,aspect);
+  },[sites,featured,selectedVenue,aspect]);
   const away=featured&&featured.venue!=='1573'?featured:undefined;
   const audibleCourts=useMemo(()=>courts.filter(c=>venueVisible(c.venue,selectedVenue,showPrecinct)),[courts,selectedVenue,showPrecinct]);
   const time=useRef(-.16),previous=useRef<number|null>(null);
@@ -542,7 +588,7 @@ function Scene({matchAudio,movingSun,shadowCourt,onFilmPrepared,onFocus,data,sho
     </Suspense>}
     <Rig storm={storm} context={showPrecinct} {...{data,areas,selectedVenue,onFocus,shot,rotate,rain,language,onInteract,canvasRef,compassRef,featured,chapter,playing,onCut,filmTime}}/>
     {rain&&<Rain ink={ink} distant={stormNight} roofs={roofs} reducedMotion={reducedMotion} filmTime={track?.seconds}/>}
-    {rain&&<Storm strike={storm.strike} flash={flash} light={keyLight} fill={fill} audio={matchAudio} active={ready&&(chapter===null||playing)}
+    {rain&&<Storm sites={sites} focus={storm.focus} overview={shot.view==='ao'&&showPrecinct&&!take} flash={flash} light={keyLight} fill={fill} audio={matchAudio} active={ready&&(chapter===null||playing)}
       reducedMotion={reducedMotion} ink={ink} night={stormNight}/>}
   </>;
 }

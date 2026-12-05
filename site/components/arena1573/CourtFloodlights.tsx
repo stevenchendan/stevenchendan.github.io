@@ -41,13 +41,13 @@ export default function CourtFloodlights({data,night,covered,venue,surroundings,
         shader.fragmentShader = 'varying vec3 matchWorld; uniform sampler2D matchLightField; uniform vec4 matchLightBounds,stormFlash; uniform vec2 matchLightPower;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`
           #include <lights_fragment_end>
           // The same contact point drives the discharge and its pool of
-          // light on the actual paving, roof panels and nearby structures.
+          // light on the roof. Keep the hot reflection above the indoor court.
           if(stormFlash.w>0.){
             vec3 delta=matchWorld-stormFlash.xyz;
             float r2=dot(delta.xz,delta.xz);
             float top=max(0.,(vec4(normal,0.)*viewMatrix).y);
             float pool=exp(-r2/890.)+2.8*exp(-r2/96.);
-            vec3 amber=vec3(1.,.29,.065)*stormFlash.w;
+            vec3 amber=vec3(1.,.29,.065)*stormFlash.w*smoothstep(-7.,-1.,delta.y);
             reflectedLight.indirectDiffuse+=amber*diffuseColor.rgb*(.18+top)*(pool+ .27*exp(-r2/7200.));
             reflectedLight.indirectSpecular+=amber*top*pool*.13;
           }
