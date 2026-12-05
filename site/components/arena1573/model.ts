@@ -23,6 +23,12 @@ import {arenaEntries,carveEntries,entrance} from './arenaAccess';
 import {insidePassage,passage} from './bowlAccess';
 import {showCourtEnvelope} from './showCourtEnvelope';
 
+// The structure and the luminous heads must share the same map positions.
+export const mcgTowers=[16,76,134,193,254,313].map(degrees=>{
+  const a=degrees*Math.PI/180,x=546+155*Math.cos(a),z=-173-145*Math.sin(a);
+  return {x,z,yaw:Math.atan2(546-x,-173-z)};
+});
+
 export interface ContextData {
   buildings: { id: string; name?: string; ring: number[][]; height: number; base: number; roof: string; structureType?:string }[];
   features: { id: string; name: string; kind: string; width: number; surface?:string; layer?:number; highway?:string; points: number[][] }[];
@@ -612,10 +618,8 @@ export function buildContext(data: ContextData, part?:string) {
       const stands=new T.BufferGeometry();stands.setAttribute('position',new T.Float32BufferAttribute(bank,3));stands.computeVertexNormals();surface(stands,'#85929a');
       for(let i=0;i<96;i++){const a=i*Math.PI/48,x=546+151*Math.cos(a),z=-173-141*Math.sin(a);b.rod([x,1,z],[x,33,z],.25,'#b7c2c6');}
       // The six 75 m masts carry a further ten metres of head frame (MCC).
-      for(const degrees of [16,76,134,193,254,313]){
-        const a=degrees*Math.PI/180,x=546+155*Math.cos(a),z=-173-145*Math.sin(a);
+      for(const {x,z,yaw} of mcgTowers){
         const mast=new T.CylinderGeometry(1,2.1,75,12);mast.translate(x,37.5,z);b.add(mast,'#a9b1b1');
-        const yaw=Math.atan2(546-x,-173-z);
         b.box(x,79.9,z,14.5,9.5,1.2,'#727d80',yaw);
         for(let row=0;row<4;row++)for(let col=0;col<7;col++){
           const u=(col-3)*1.92;

@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { useFrame,useThree } from '@react-three/fiber';
 import * as T from 'three';
-import type { ContextData } from './model';
+import {mcgTowers,type ContextData} from './model';
 import { courtLighting } from './courtLighting';
 import { venueVisible } from './venueVisibility';
 import { filmLights } from './film';
 
-export default function CourtFloodlights({data,night,covered,venue,surroundings,dusk}:{data:ContextData;night:number;covered:boolean;venue:string;surroundings:boolean;dusk?:RefObject<number>}) {
+export default function CourtFloodlights({data,night,covered,venue,surroundings,dusk,flash,storm}:{data:ContextData;night:number;covered:boolean;venue:string;surroundings:boolean;dusk?:RefObject<number>;flash:T.Vector4;storm:boolean}) {
   const scene = useThree(s=>s.scene), invalidate = useThree(s=>s.invalidate);
   const field = useMemo(()=>courtLighting(data),[data]);
   const power = useMemo(()=>({value:new T.Vector2()}),[]);
@@ -25,6 +25,7 @@ export default function CourtFloodlights({data,night,covered,venue,surroundings,
         shader.uniforms.matchLightField = {value:field.texture};
         shader.uniforms.matchLightBounds = {value:field.bounds};
         shader.uniforms.matchLightPower = power;
+        shader.uniforms.stormFlash = {value:flash};
         shader.vertexShader = 'varying vec3 matchWorld;\n'+shader.vertexShader.replace('#include <clipping_planes_vertex>',
           '#include <clipping_planes_vertex>\n matchWorld = cameraPosition + mvPosition.xyz * mat3(viewMatrix);');
         // Three still filters the map at zero shadow intensity. Skip those taps
@@ -37,8 +38,19 @@ export default function CourtFloodlights({data,night,covered,venue,surroundings,
           #include <lights_fragment_begin>
           #undef receiveShadow
         `);
-        shader.fragmentShader = 'varying vec3 matchWorld; uniform sampler2D matchLightField; uniform vec4 matchLightBounds; uniform vec2 matchLightPower;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`
+        shader.fragmentShader = 'varying vec3 matchWorld; uniform sampler2D matchLightField; uniform vec4 matchLightBounds,stormFlash; uniform vec2 matchLightPower;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`
           #include <lights_fragment_end>
+          // The same contact point drives the discharge and its pool of
+          // light on the actual paving, roof panels and nearby structures.
+          if(stormFlash.w>0.){
+            vec3 delta=matchWorld-stormFlash.xyz;
+            float r2=dot(delta.xz,delta.xz);
+            float top=max(0.,(vec4(normal,0.)*viewMatrix).y);
+            float pool=exp(-r2/890.)+2.8*exp(-r2/96.);
+            vec3 amber=vec3(1.,.29,.065)*stormFlash.w;
+            reflectedLight.indirectDiffuse+=amber*diffuseColor.rgb*(.18+top)*(pool+ .27*exp(-r2/7200.));
+            reflectedLight.indirectSpecular+=amber*top*pool*.13;
+          }
           if (max(matchLightPower.x,matchLightPower.y)>0.) {
             vec2 uv=(matchWorld.xz-matchLightBounds.xy)/matchLightBounds.zw;
             vec4 lamp=texture2D(matchLightField,clamp(uv,0.,1.));
@@ -64,7 +76,7 @@ export default function CourtFloodlights({data,night,covered,venue,surroundings,
     }
     scene.traverse(attach);invalidate();
     return ()=>{for(const cleanup of cleanups)cleanup();field.texture.dispose();};
-  },[scene,field,power,invalidate]);
+  },[scene,field,power,invalidate,flash]);
   // Group the luminous faces by circuit. Stadium clusters sit on the inside
   // of the catwalk, and the outdoor pairs coincide with the mapped sideline masts.
   const groups = useMemo(()=>{
@@ -104,7 +116,75 @@ export default function CourtFloodlights({data,night,covered,venue,surroundings,
       mesh.material.opacity=brightness;
     }
   });
-  return <group ref={lamps} name="court-floodlights">{groups.map(({id,indoor,geometry})=><mesh key={id} name={id+'-floodlights'} geometry={geometry} visible={venueVisible(id,venue,surroundings)&&(night>.01||covered&&indoor)}>
+  return <>{storm&&surroundings&&<TowerLights/>}<group ref={lamps} name="court-floodlights">{groups.map(({id,indoor,geometry})=><mesh key={id} name={id+'-floodlights'} geometry={geometry} visible={venueVisible(id,venue,surroundings)&&(night>.01||covered&&indoor)}>
     <meshBasicMaterial color="#fff9df" transparent={!!dusk} opacity={1} depthWrite={!dusk} side={T.DoubleSide} toneMapped={false}/>
-  </mesh>)}</group>;
+  </mesh>)}</group></>;
+}
+
+// Small luminous lenses and red markers on the existing MCG towers. One
+// depth-tested draw call, with no additional shadow maps or scene lights.
+function TowerLights(){
+  const geometry=useMemo(()=>{
+    const points:number[]=[],markers:number[]=[];
+    for(const {x,z,yaw} of mcgTowers){
+      points.push(x,85.2,z);markers.push(1);
+      for(let row=0;row<4;row++)for(let col=-3;col<=3;col++){
+        const u=col*1.92;
+        points.push(x+Math.cos(yaw)*u+Math.sin(yaw),76.7+row*2.16,z-Math.sin(yaw)*u+Math.cos(yaw));
+        markers.push(0);
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    g.setAttribute('marker',new T.Float32BufferAttribute(markers,1));
+    return g;
+  },[]);
+  // A soft fan of light catches moisture between each head and the oval.
+  // Keep the beam axis in world space and spread its width across the view.
+  const beams=useMemo(()=>{
+    const positions:number[]=[],uv:number[]=[];
+    for(const {x,z,yaw} of mcgTowers){
+      for(const [side,t] of [[-1,0],[1,0],[1,1],[-1,0],[1,1],[-1,1]]){
+        const reach=2+112*t;
+        positions.push(x+Math.sin(yaw)*reach,80-79*t,z+Math.cos(yaw)*reach);
+        uv.push(side,t);
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    return g;
+  },[]);
+  return <><mesh geometry={beams} renderOrder={1}>
+    <shaderMaterial transparent depthWrite={false} blending={T.AdditiveBlending} side={T.DoubleSide} forceSinglePass
+      vertexShader={`varying vec2 fan;
+        void main(){
+          fan=uv;
+          vec4 eye=modelViewMatrix*vec4(position,1.);
+          eye.x+=uv.x*mix(9.,62.,uv.y);
+          gl_Position=projectionMatrix*eye;
+        }`}
+      fragmentShader={`varying vec2 fan;
+        void main(){
+          float mist=exp(-4.8*fan.x*fan.x)*exp(-3.5*fan.y)*(1.-fan.y);
+          gl_FragColor=vec4(1.,.86,.65,.13*mist);
+        }`}/>
+  </mesh><points geometry={geometry} renderOrder={1}>
+    <shaderMaterial transparent depthWrite={false} blending={T.AdditiveBlending}
+      vertexShader={`attribute float marker; varying float red;
+        void main(){
+          red=marker;
+          vec4 eye=modelViewMatrix*vec4(position,1.);
+          gl_Position=projectionMatrix*eye;
+          gl_PointSize=clamp(21000./max(1.,-eye.z),9.,64.);
+        }`}
+      fragmentShader={`varying float red;
+        void main(){
+          vec2 d=gl_PointCoord-.5;
+          float r=dot(d,d);
+          float glow=exp(-r*26.);
+          vec3 rgb=mix(vec3(1.,.87,.62),vec3(1.,.08,.025),red);
+          gl_FragColor=vec4(rgb,exp(-r*950.)+glow*mix(.024,.22,red));
+        }`}/>
+  </points></>;
 }

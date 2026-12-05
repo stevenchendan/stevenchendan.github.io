@@ -59,6 +59,6 @@ export default function Rain({ ink, distant, roofs,filmTime,reducedMotion }: { i
     shower.floors.needsUpdate = true;
   });
   return <lineSegments geometry={shower.geometry} frustumCulled={false}>
-    <lineBasicMaterial key={filmTime?'film':'weather'} ref={material} onBeforeCompile={shower.compile} color={ink ? '#657d86' : '#e3f0f5'} transparent opacity={filmTime?0:distant&&!ink?.046:.42} depthWrite={false} toneMapped={false} />
+    <lineBasicMaterial key={filmTime?'film':'weather'} ref={material} onBeforeCompile={shower.compile} color={ink ? '#657d86' : '#e3f0f5'} transparent opacity={filmTime?0:distant&&!ink ? .105 : .42} depthWrite={false} toneMapped={false} />
   </lineSegments>;
 }

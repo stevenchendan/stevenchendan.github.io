@@ -34,7 +34,7 @@ export function channels(seed:number) {
     else trunk.push(end);
   }
   paths.push({points:trunk,strength:1});
-  const down=path(trunk[320],uv(844+jitter(34),36),8,.94);
+  const down=path(trunk[320],uv(844,36),8,.94);
   path(trunk[128],uv(546+jitter(32),420),7,.49);
   for(let i=0;i<24;i++){
     const parent=i%4===0?down:trunk;
@@ -89,77 +89,114 @@ export function strikePulse(age:number){
   return Math.exp(-.65*(age-.24))*(1-T.MathUtils.smoothstep(age,3.7,4.6));
 }
 
+// All distances below are model metres. The storm sits beside the venue.
+// The foot of the main discharge is also the origin for the light on the ground.
+export function stormLayout(x:number,z:number,aspect:number){
+  const strike=new T.Vector3(x+118,0,z+42);
+  const target=new T.Vector3(x+57,34,z+23);
+  const distance=Math.max(232,253/aspect);
+  const eye=new T.Vector3(-.86,.30,.51).multiplyScalar(distance);
+  return {strike,target,eye};
+}
+
+// Each cloud occupies its own position and depth in the precinct. Crop the
+// baked volume into individual cells. Only the main cell has a discharge.
+// The bottom of its mesh is pinned to the plaza, even in a straight-down view.
+export function stormCells(){
+  function cell(x:number,y:number,z:number,left:number,bottom:number,right:number,top:number,
+    width:number,height:number,main=false){
+    const geometry=new T.PlaneGeometry(width,height,1,main?24:1);
+    const uv=geometry.attributes.uv,pos=geometry.attributes.position;
+    for(let i=0;i<uv.count;i++){
+      const u=uv.getX(i),v=uv.getY(i);
+      const px=T.MathUtils.lerp(left,right,u);
+      uv.setXY(i,px,T.MathUtils.lerp(bottom,top,v));
+      if(main)pos.setXYZ(i,(px-844)*width/(right-left),v*height,0);
+    }
+    geometry.setAttribute('primaryCell',new T.Float32BufferAttribute(new Float32Array(uv.count).fill(+main),1));
+    return {position:new T.Vector3(x,y,z),geometry};
+  }
+  return [
+    cell(0,0,0,465,36,1135,490,195,104,true),
+    cell(-167,49,-96,312,400,510,582,49,38),
+    cell(-85,57,-81,410,280,525,394,30,23),
+    cell(152,72,23,996,339,1302,622,75,53),
+    cell(66,43,81,1378,114,1600,414,52,44),
+    cell(-65,46,-167,0,170,260,420,55,38),
+  ];
+}
+
+export const stormVertex=`
+  attribute float primaryCell;
+  varying vec2 atlas;
+  varying float mainCell;
+  void main(){
+    atlas=uv;
+    mainCell=primaryCell;
+    vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+    vec3 up=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+    // Tilt the cloud tops towards overhead cameras. Rain and the lower
+    // discharge stay vertical, so the point of contact never slides.
+    float tilt=smoothstep(.06,.63,1.-up.y);
+    vec3 vertical=vec3(0.,1.,0.);
+    float pivot=mainCell*min(position.y,31.);
+    vec3 world=modelMatrix[3].xyz+right*position.x+vertical*pivot
+      +mix(vertical,up,tilt)*(position.y-pivot);
+    gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+  }`;
+
 export const stormFragment=`
-  varying vec3 direction;
+  varying vec2 atlas;
+  varying float mainCell;
   uniform sampler2D noiseMap,boltMap,cloudMap;
-  uniform vec3 bearing;
   uniform float seconds,pulse,ink,cloudReady;
   float noise(vec2 p){
     vec2 f=fract(p);
     f=f*f*(3.-2.*f);
     return texture2D(noiseMap,(floor(p)+f+.5)/128.).r;
   }
-  uniform float scale,nightView;
   void main(){
-    vec3 ray=normalize(direction);
-    float angle=atan(dot(ray,vec3(-bearing.z,0.,bearing.x)),dot(ray,bearing));
-    // Keep the storm fixed in the world as the camera turns. One quarter
-    // turn spans the baked panorama. Only the main cell carries a discharge.
-    float wind=10.*sin(seconds*.049);
-    // Wrap at the back of the panorama, including on narrow portrait views.
-    float x=angle*1018.5916;
-    float y=asin(clamp(ray.y,-1.,1.))*1018.5916;
-    float repeats=floor(4./scale+.5);
-    // Lower the whole cell by about seven degrees at landscape scale.
-    // Move the channel and rain with it so their registration stays exact.
-    vec2 p=vec2(x*repeats*.25-wind,y/scale+128.);
+    vec2 p=atlas;
     float flutter=noise(p*.019+vec2(seconds*.09,0.))-.5;
-    p.y+=flutter*2.4;
-    vec2 cloudUV=vec2(.5+p.x/1600.,p.y/704.);
-    vec4 cloud=texture2D(cloudMap,cloudUV)*max(cloudReady,0.);
-    cloud*=step(0.,cloudUV.y)*step(cloudUV.y,1.);
+    p+=vec2(sin(seconds*.049)*5.,flutter*2.5);
+    vec4 cloud=texture2D(cloudMap,p/vec2(1600.,704.))*max(cloudReady,0.);
+    cloud*=smoothstep(0.,38.,min(atlas.x,1600.-atlas.x));
+    // The rectangular crop for the channel overlaps two neighbouring cells.
+    if(mainCell>.5 && (p.x<599. || p.x>1030. || p.y>445.))cloud=vec4(0.);
     float moon=min(cloud.a,cloud.r*cloud.r);
     float fire=min(cloud.a,cloud.g*cloud.g*cloud.g);
     float cover=min(cloud.a,cloud.b);
-    vec3 horizon=mix(vec3(.065,.095,.14),vec3(.004,.006,.012),nightView);
-    // Let the lower channel reach the stadium skyline before fading out.
-    float mist=mix(1.-smoothstep(-.025,.105,ray.y),
-      1.-smoothstep(-.115,.015,ray.y/scale),nightView);
-    vec3 sky=mix(vec3(.005,.009,.02),vec3(.00055,.0007,.0015),nightView);
-    // Keep the silhouette legible between flashes, especially on dim screens.
-    vec3 ambient=vec3(.009,.011,.021)*cloud.a+vec3(.035,.055,.105)*moon;
-    float distanceToArc=length((p-vec2(18.,284.))*vec2(.65,1.));
-    float bounce=exp(-distanceToArc*.007)*pulse;
-    ambient+=vec3(.053,.015,.004)*bounce*(cloud.a-.65*moon);
-    sky+=vec3(.013,.003,.001)*bounce;
-    sky=sky*(1.-cloud.a)+ambient;
-    if(abs(p.x)<390. && p.y<500. && p.y>0. && pulse>0.){
-      vec2 uv=vec2(.5+p.x/640.,p.y/640.);
+    float alpha=cloud.a;
+    vec3 colour=vec3(.009,.012,.023)*alpha+vec3(.055,.082,.15)*moon;
+    if(mainCell>.5){
+      vec2 uv=vec2((atlas.x-480.)/640.,atlas.y/640.);
       float core=texture2D(boltMap,uv).r;
       float halo=textureLod(boltMap,uv,3.4).r;
       float spill=textureLod(boltMap,uv,5.8).r;
-      float mask=1.-smoothstep(280.,319.,abs(p.x));
-      float energy=pulse*mask;
-      // Occluded sections heat the surrounding vapour. The hottest folds
-      // approach white, while the thicker and more distant folds stay amber.
+      float energy=pulse*(1.-smoothstep(280.,319.,abs(atlas.x-800.)));
       float grain=noise(p*.43)*.32+noise(p*.17)*.31+.68;
       float lit=fire*(1.12+spill*31.)*energy*grain;
-      sky+=vec3(1.,.23,.047)*lit+vec3(.22,.48,.5)*lit*lit*.18;
+      colour+=vec3(1.,.23,.047)*lit+vec3(.22,.48,.5)*lit*lit*.18;
       float visible=1.-smoothstep(.08,.99,cover);
-      sky+=energy*(.006+.994*visible)*(core*vec3(7.,4.9,4.5)+halo*vec3(1.35,.32,.15));
-      sky+=energy*vec3(1.,.21,.05)*spill*(.32+.75*visible);
-      // A narrow, wind-sheared rain shaft catches light under the cell.
-      float dx=p.x-41.+(176.-p.y)*.055;
-      float fall=seconds*95.;
-      float rain=noise(vec2(dx*.68+flutter*2.1,(p.y+fall)*.082));
+      colour+=energy*(.006+.994*visible)*(core*vec3(7.,4.9,4.5)+halo*vec3(1.35,.32,.15));
+      colour+=energy*vec3(1.,.21,.05)*spill*(.32+.75*visible);
+      // A continuous curtain runs from the belly of the cloud down to the
+      // ground. Ambient light reveals the rain even between discharges.
+      float dx=atlas.x-844.+(176.-p.y)*.055;
+      float fall=seconds*104.;
+      float rain=noise(vec2(dx*.78+flutter*2.1,(p.y+fall)*.065));
       float veils=noise(vec2(dx*.079+flutter*.35,(p.y+fall*.23)*.014));
-      float shaft=(1.-smoothstep(53.,138.,abs(dx)+veils*28.))
-        *smoothstep(8.,78.,p.y)*(1.-smoothstep(162.,237.,p.y));
-      sky+=vec3(.12,.032,.006)*energy*shaft*(.1+rain*rain)*veils*(1.-cloud.a);
+      float shaft=(1.-smoothstep(43.,141.,abs(dx)+veils*28.))
+        *(1.-smoothstep(172.,249.,p.y))*(1.-cloud.a);
+      float streak=shaft*(.15+rain*rain)*(.25+veils);
+      colour+=streak*(vec3(.04,.061,.1)+energy*vec3(.56,.135,.021));
+      alpha+=shaft*.30;
     }
-    float grey=dot(sky,vec3(.21,.72,.07));
-    gl_FragColor=vec4(mix(sky,vec3(.16+.75*grey),ink),1.);
+    if(alpha<.001 && max(colour.r,colour.b)<.0001)discard;
+    float grey=dot(colour,vec3(.21,.72,.07));
+    // Premultiplied blending lets the bright channel glow outside opaque
+    // vapour while buildings and roofs still occlude the entire effect.
+    gl_FragColor=vec4(mix(colour,vec3(.16*alpha+.75*grey),ink),alpha);
     #include <tonemapping_fragment>
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(horizon,vec3(.73,.77,.74),ink),mist);
     #include <colorspace_fragment>
   }`;

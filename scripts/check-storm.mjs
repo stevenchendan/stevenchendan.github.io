@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import {fileURLToPath} from 'node:url';
+import {PerspectiveCamera,Vector3} from 'three';
 import {loadArenaModule} from './arena-model-fixture.mjs';
 
-const {channels,strikePulse}=loadArenaModule('stormSky');
+const {channels,strikePulse,stormCells,stormLayout}=loadArenaModule('stormSky');
 const first=channels(412);
 assert.deepEqual(channels(412),first,'A strike stays stable across frames');
 assert.notDeepEqual(channels(479),first,'Successive strikes take different paths');
@@ -43,4 +44,27 @@ for(const [u,v] of arc){
   if(data[i+3]<20)exposed++;
 }
 assert.ok(lit>40&&covered>5&&exposed>25,'Arc lights the interior, passes behind lobes and emerges in open sky');
-console.log('Storm channels, cloud lighting, occlusion and single-pulse timing passed.');
+// The strike and its pool of light share a fixed ground point. Resizing the
+// view can move the camera, but cannot move the weather across the map.
+const cells=stormCells();
+assert.ok(new Set(cells.map(c=>c.position.z)).size>3,'Clouds occupy distinct depths');
+const main=cells[0].geometry.attributes;
+const u=(844-main.uv.getX(0))/(main.uv.getX(1)-main.uv.getX(0));
+assert.ok(Math.abs(main.position.getX(0)*(1-u)+main.position.getX(1)*u)<.001);
+assert.equal(main.position.getY(main.position.count-1),0);
+for(const seed of [412,479,546,613]){
+  const [x,y]=channels(seed)[1].points.at(-1);
+  assert.ok(Math.abs(x*640+480-844)<.001&&Math.abs((1-y)*640-36)<.001);
+}
+for(const aspect of [.52,1,2,2.6]){
+  const {strike,eye,target}=stormLayout(154,72,aspect);
+  assert.ok(strike.equals(stormLayout(154,72,1).strike));
+  const camera=new PerspectiveCamera(49,aspect,1,1800);
+  camera.position.copy(target).add(eye);camera.lookAt(target);camera.updateMatrixWorld();
+  for(const landmark of [new Vector3(154,30,72),strike.clone(),strike.clone().setY(91)]){
+    landmark.project(camera);
+    assert.ok(Math.abs(landmark.x)<.95&&Math.abs(landmark.y)<.9,'Arena, cloud and ground contact stay in frame');
+  }
+}
+for(const cell of cells)cell.geometry.dispose();
+console.log('Storm lighting, occlusion, timing, ground contact and framing passed.');
