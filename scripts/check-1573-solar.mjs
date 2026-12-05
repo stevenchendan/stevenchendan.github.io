@@ -13,6 +13,11 @@ const dimensions={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'site/components/arena1573/dimensions.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:dimensions,exports:dimensions.exports});
 vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:solarModule,exports:solarModule.exports,require:(id)=>{assert.equal(id,'./dimensions');return dimensions.exports;}});
 const {summerSun,summerDaylight,sunDirection,clockTime,standSamples,STANDS}=solarModule.exports;
+const {isQuietMorning}=loadArenaModule('views');
+for(const [minutes,quiet] of [[299.99,false],[300,true],[360,true],[419.99,true],[420,false],[1260,false]]){
+  assert.equal(isQuietMorning('solar',minutes),quiet,'Melbourne clock at '+minutes+' minutes');
+}
+for(const preset of ['day','golden','night','rain'])assert.equal(isQuietMorning(preset,330),false);
 const {daylightLook}=loadArenaModule('daylightLook');
 for(const month of [1,2])for(let minutes=300;minutes<=1320;minutes++){
   const sun=summerSun({year:2027,month,day:17,minutes});

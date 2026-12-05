@@ -137,6 +137,8 @@ In the standard theme all venues and camera views use the same atmospheric light
 
 `SunAtmosphere.tsx` samples the directional shadow map along the view ray up to the scene depth. It reconstructs lower-resolution light at court edges and adds a little glow around highlights. Narrow screens use 16 samples per ray instead of 32. The separate Sunset preset uses artistic lighting. Its Rod Laver seat composition deliberately raises the sun to reach part of the court. Use Summer sun for date-specific shade.
 
+The daylight clock keeps the grounds quiet from 05:00 until 07:00 Melbourne time. Match lights stay off even under a closed roof. Players, staff, visitors, spectators and match audio return at 07:00 according to the current settings. Sunrise and seat shade continue to follow the selected date.
+
 ### Rain preset (AGE-281)
 
 Rain sits beside Day, Sunset and Night. It uses cool diffuse daylight, haze and a camera-following shower in one Three.js draw call. The GPU animates the drops. Their cached lower limits follow roof movement, visibility and camera position. Reduced motion freezes the shower.
@@ -145,7 +147,7 @@ Switching to rain reuses the daylight material programs and pulses the existing 
 
 ### Watching a storm
 
-Selecting **Rain** keeps the current position, angle and zoom and stops automatic orbit. **Watch storm** opens the exterior camera. **Back to view** restores the previous framing and keeps the rain. A rain link uses the requested seat or map view unless it explicitly includes `storm=1`, as in `/ao/?arena=rla&light=rain&storm=1`. A closed roof blocks the sky. With reduced motion enabled, one static discharge remains visible and there is no light pulse or thunder.
+Selecting **Rain** keeps the current position, angle and zoom and stops automatic orbit. Shared links with `storm=1`, such as `/ao/?arena=rla&light=rain&storm=1`, still open the exterior camera. Only these links show **Back to view**, which returns to the requested seat or map view and keeps the rain. A closed roof blocks the sky. With reduced motion enabled, one static discharge remains visible and there is no light pulse or thunder.
 
 The reference is [akella’s Bolt](https://github.com/akella/codevember-2026/tree/main/21-bolt). Its [notes](https://akella.github.io/codevember-2026/21/notes.html) explain how narrow channels, scattered light and foreground cloud cover work together. Court Atlas places a low thunderhead over each of Rod Laver Arena, Margaret Court Arena and John Cain Arena. All three stay anchored to their courts as the visitor changes views. The cloud heights are illustrative.
 

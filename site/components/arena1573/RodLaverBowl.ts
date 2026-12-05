@@ -20,6 +20,7 @@ const panelWords:Lettering[]=['AO','Australian Open','ROD LAVER ARENA','CENTRE C
 // tournament graphics so the reconstructed rally never shows a fictitious score.
 class Displays {
   pieces:T.BufferGeometry[]=[];
+  screens:T.BufferGeometry[]=[];
   wallMark(kind:Lettering,path:T.Shape,fraction:number,width:number,height:number){
     const vertices:number[]=[],uv:number[]=[],indices:number[]=[],n=panelWords.indexOf(kind);
     for(let i=0;i<=8;i++){
@@ -43,7 +44,8 @@ class Displays {
       uv.setXY(i,.004+.992*s,1-(n+.955-.91*uv.getY(i))/panelWords.length);
     }
     if(floor)g.rotateX(-Math.PI/2);
-    g.rotateY(angle);g.translate(x,y,z);this.pieces.push(g);
+    g.rotateY(angle);g.translate(x,y,z);
+    (kind==='screen'?this.screens:this.pieces).push(g);
   }
   finish(group:T.Group){
     const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128*panelWords.length;
@@ -76,8 +78,12 @@ class Displays {
       }
     });
     const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8;
-    const geometry=mergeGeometries(this.pieces)!;this.pieces.forEach(g=>g.dispose());
+    // Keep powered screens last so the morning scene can draw just the signs.
+    const printedIndices=this.pieces.reduce((n,g)=>n+g.index!.count,0);
+    const parts=[...this.pieces,...this.screens];
+    const geometry=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());
     const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({map:texture,alphaTest:.28,toneMapped:false}));
+    mesh.userData.printedIndices=printedIndices;
     mesh.name='rod-laver-displays';group.add(mesh);
   }
 }

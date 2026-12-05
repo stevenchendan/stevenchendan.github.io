@@ -5,7 +5,7 @@ import type { ContextData } from './model';
 import type {LoadProgress} from './ArenaScene';
 import {courtDirectory,venueCourts} from './courtPlacements';
 import { getTranslator, type Language } from './i18n';
-import { destinations, homeShot, points, views, isRoofed, type Light, type Shot, type Theme, type View } from './views';
+import { destinations, homeShot, points, views, isRoofed, isQuietMorning, type Light, type Shot, type Theme, type View } from './views';
 import SectionPicker from './SectionPicker';
 import GroundsPlan from './GroundsPlan';
 import Autographs from './Autographs';
@@ -181,6 +181,7 @@ export default function ArenaExperience(){
   const tr=getTranslator(language);
   const shadowCourt=freeView?focusKey:shot.court;
   const sun=useMemo(()=>light==='solar'?summerSun(solarDate):null,[light,solarDate]);
+  const quietMorning=!cinema&&isQuietMorning(light,solarDate.minutes);
   const seatedStudy=shot.section!==undefined&&isRoofed(shot.destination)&&light==='solar';
   const studyVisible=panel==='sections'||(seatedStudy&&!cinema&&!panel);
   const clockVisible=panel==='sections'||(!cinema&&!panel&&light==='solar');
@@ -466,26 +467,22 @@ export default function ArenaExperience(){
     <section className={styles.stage} aria-label={tr('墨尔本公园场馆探索')}
       onPointerUpCapture={event=>{if(!(event.target as Element).closest('[data-match-sound]'))unlockSound();}}
       onKeyDownCapture={event=>{if(!(event.target as Element).closest('[data-match-sound]'))unlockSound();}}>
-      {!cinema&&ready&&light==='rain'&&<div className={styles.weatherLinks}>
-        <button onClick={()=>{setRotate(false);setWatchStorm(!stormView);}}>
-          <Icon name={stormView?'previous':'bolt'}/>{tr(stormView?'返回原视角':'观看雷暴')}
-        </button>
-        {!stormView&&!isRoofed(venue?.id)&&<button onClick={()=>navigate({view:'ao',destination:'mca'})}><Icon name="rain"/>{tr('查看玛格丽特球场屋顶')}<Icon name="next"/></button>}
-      </div>}
+      {!cinema&&ready&&stormView&&<button type="button" className={styles.backToView} onClick={()=>{setRotate(false);setWatchStorm(false);}}>
+        <Icon name="previous"/>{tr('返回原视角')}
+      </button>}
       {!presentable&&<picture className={styles.poster}>
         <source media="(orientation: portrait)" srcSet={`/images/court-atlas/${staticView}-portrait.webp`}/>
         <img src={`/images/court-atlas/${staticView}.webp`} alt={tr(activeView.label)} fetchPriority="high"/>
       </picture>}
       {!failure&&data&&<div className={styles.viewport}>
-        <SceneBoundary onFailure={onFailure}><Suspense fallback={null}><ArenaScene matchAudio={matchSound.audio} onFilmPrepared={onFilmPrepared} shadowCourt={shadowCourt} movingSun={sunPlaying&&light==='solar'&&!cinema} onFocus={onFocus} {...{data,shot:sceneShot,light,rotate,crowd,ready,onProgress,onSelect,onReady,onInteract,language,theme,sun,onFailure,reducedMotion,compassRef,onCut}} rally={cinema?playing&&presentable:rally} compareStands={showStandComparison&&panel==='settings'} closedStudyRoof={light==='solar'&&seatedStudy&&studyClosed} chapter={cinema?chapter:null} playing={cinema&&playing&&presentable} context={cinema||context} onRoof={setRoof} markers={markers&&!cinema} onShade={setShade} canvasRef={canvas}/></Suspense></SceneBoundary>
+        <SceneBoundary onFailure={onFailure}><Suspense fallback={null}><ArenaScene matchAudio={matchSound.audio} onFilmPrepared={onFilmPrepared} shadowCourt={shadowCourt} movingSun={sunPlaying&&light==='solar'&&!cinema} onFocus={onFocus} {...{data,shot:sceneShot,light,rotate,quietMorning,crowd:crowd&&!quietMorning,ready,onProgress,onSelect,onReady,onInteract,language,theme,sun,onFailure,reducedMotion,compassRef,onCut}} rally={cinema?playing&&presentable:rally&&!quietMorning} compareStands={showStandComparison&&panel==='settings'} closedStudyRoof={light==='solar'&&seatedStudy&&studyClosed} chapter={cinema?chapter:null} playing={cinema&&playing&&presentable} context={cinema||context} onRoof={setRoof} markers={markers&&!cinema} onShade={setShade} canvasRef={canvas}/></Suspense></SceneBoundary>
       </div>}
       <div className={styles.shade}/>
       {!cinema&&!loading&&<div className={styles.stageBar}>
         {!failure&&<StageLighting light={light} minutes={solarDate.minutes} language={language} interactive={interactive}
           onPreset={preset=>{
             unlockSound();setSunPlaying(false);
-            // Only Watch storm changes cameras. Re-selecting Rain in that
-            // view also leaves its current framing alone.
+            // Keep the camera when re-selecting Rain from a shared storm link.
             if(!stormView||preset!=='rain')setWatchStorm(false);
             if(preset==='rain')setRotate(false);
             setLight(preset);

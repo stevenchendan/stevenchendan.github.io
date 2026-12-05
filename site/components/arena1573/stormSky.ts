@@ -103,7 +103,7 @@ export function stormSites(courts:readonly {key:string;x:number;z:number}[]){
 }
 export type StormSites=ReturnType<typeof stormSites>;
 
-// Only the explicit Watch storm camera uses this framing. Changing the
+// Only the shared storm view uses this framing. Changing the
 // selected venue or viewport never translates the clouds.
 export function stormLayout(sites:StormSites,x:number,z:number,aspect:number){
   const distanceSq=(s:StormSites[number])=>(s.position.x-x)**2+(s.position.z-z)**2;

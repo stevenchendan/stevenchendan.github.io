@@ -8,6 +8,11 @@ export type View = 'hero' | 'plan' | 'seat' | 'precinct' | 'ao';
 export type Light = 'day' | 'golden' | 'night' | 'rain' | 'solar';
 export type Theme = 'classic' | 'ink';
 export type Shot = {view:View;serial:number;stand?:Stand;destination?:string;section?:SectionId;court?:string;home?:boolean;preset?:boolean;storm?:boolean};
+// Use Melbourne time on the daylight clock, independent of sunrise and the visitor's timezone.
+export function isQuietMorning(light:Light,minutes:number){
+  return light==='solar'&&minutes>=5*60&&minutes<7*60;
+}
+
 export const homeShot = {view:'ao',destination:'rla',home:true} as const;
 
 // The wide composition looks across Rod Laver towards the railway and the MCG.

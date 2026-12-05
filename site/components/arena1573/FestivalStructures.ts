@@ -13,6 +13,9 @@ function signSheet(b:Batch){
     add(geometry:T.BufferGeometry,label:string,screen:boolean,color:string){signs.push({geometry,label,screen,color});},
     finish(){
       if(!signs.length)return;
+      // The draw range can exclude the broadcast screens before play starts.
+      let printedIndices=0;
+      signs.sort((a,b)=>Number(a.screen)-Number(b.screen));
       const cells=signs.map(s=>[s.label,s.screen,s.color].join('|')),keys=[...new Set(cells)];
       const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128*keys.length;
       const ctx=canvas.getContext('2d')!;
@@ -36,17 +39,20 @@ function signSheet(b:Batch){
         }
       });
       const vertices:number[]=[],uvs:number[]=[],indices:number[]=[];
-      signs.forEach(({geometry},i)=>{
+      signs.forEach(({geometry,screen},i)=>{
         const p=geometry.getAttribute('position'),uv=geometry.getAttribute('uv'),slot=keys.indexOf(cells[i]),offset=vertices.length/3;
         for(let j=0;j<p.count;j++){
           vertices.push(p.getX(j),p.getY(j),p.getZ(j));uvs.push(.003+.994*uv.getX(j),(keys.length-slot-1+.006+.988*uv.getY(j))/keys.length);
         }
         for(const j of geometry.index!.array)indices.push(offset+j);
+        if(!screen)printedIndices=indices.length;
         geometry.dispose();
       });
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));g.setIndex(indices);g.computeVertexNormals();
       const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
-      b.group.add(new T.Mesh(g,new T.MeshBasicMaterial({map:tex,side:T.DoubleSide})));
+      const mesh=new T.Mesh(g,new T.MeshBasicMaterial({map:tex,side:T.DoubleSide}));
+      mesh.userData.printedIndices=printedIndices;
+      b.group.add(mesh);
     }
   };
 }
