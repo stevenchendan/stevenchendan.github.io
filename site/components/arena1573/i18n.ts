@@ -2,7 +2,7 @@ export type Language = 'en' | 'zh';
 
 // Chinese is the original copy; proper names and architectural signage stay intact.
 const english: Record<string, string> = {
-  '近看比赛':'Watch rally','比赛视角':'Match cameras','底线':'Baseline','球员一':'Player 1','球员二':'Player 2',
+  '比赛视角':'Match cameras','底线':'Baseline','球员一':'Player 1','球员二':'Player 2',
   '上一帧':'Previous frame','下一帧':'Next frame','下一拍':'Next hit',
   '入场':'Walk on','退场':'Walk off','返回':'Back','半速播放':'Half speed','暂停比赛':'Pause match','继续比赛':'Resume match',
   '雨临约翰·凯因球场':'Rain over John Cain Arena','墨尔本公园亮灯':'Melbourne Park under lights',

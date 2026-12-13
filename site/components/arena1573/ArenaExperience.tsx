@@ -164,7 +164,6 @@ export default function ArenaExperience(){
   const [markers,setMarkers]=useState(false),[rally,setRally]=useState(true);
   const seek=useRef<RallySeek|null>(null);
   const [halfSpeed,setHalfSpeed]=useState(false);
-  const returnShot=useRef<Shot|null>(null);
   const [reducedMotion,setReducedMotion]=useState(true);
   const [panel,setPanel]=useState<Panel|null>(null),[selected,setSelected]=useState<string|null>(null);
   const [cinema,setCinema]=useState(false),[toast,setToast]=useState('');
@@ -312,7 +311,7 @@ export default function ArenaExperience(){
     if(next.match){
       url.searchParams.set('view','match');url.searchParams.set('end',next.match);
     }else{
-      returnShot.current=null;setHalfSpeed(false);
+      setHalfSpeed(false);
     }
     if(next.destination&&!next.home)url.searchParams.set('arena',next.destination);
     if(next.section!==undefined)url.searchParams.set('section',String(next.section));
@@ -324,7 +323,7 @@ export default function ArenaExperience(){
     setRotate(false);setPanel(null);setSelected(null);
   },[unlockSound]);
   const exitMatch=useCallback(()=>{
-    navigate(returnShot.current??{view:'hero',destination:shot.destination,court:shot.court});
+    navigate({view:'hero',destination:shot.destination,court:shot.court});
   },[navigate,shot.destination,shot.court]);
   const openSeats=useCallback(()=>{
     if(isRoofed(captionVenueId)&&captionVenueId!==seatVenue){setSeatVenue(captionVenueId);setSection(null);}
@@ -436,9 +435,6 @@ export default function ArenaExperience(){
   const match=chosen?sceneShot.match:undefined;
   function watch(view:MatchView){
     if(!chosen)return;
-    if(!shot.match){
-      returnShot.current=freeView?{view:'hero',destination:chosen.venue,court:chosen.key,serial:shot.serial}:shot;
-    }
     navigate({view:'hero',match:view,destination:chosen.venue,court:chosen.key});
   }
   const showStandComparison=venue?.id==='1573'||(!freeView&&!venue&&shot.view!=='ao'&&shot.view!=='precinct');
@@ -532,7 +528,6 @@ export default function ArenaExperience(){
           <p className={styles.location}><Icon name="pin"/>{tr(wide?'澳大利亚墨尔本':'澳大利亚 · 墨尔本公园')}</p>
           <h1>{title}</h1>
           <p className={styles.facts}>{caption}{!wide&&<><i/>{shot.view==='plan'?'23.77 × 10.97 m':seats?`${seats.toLocaleString(language)} ${tr('模型座椅').toLowerCase()}`:'23.77 × 10.97 m'}</>}{isRoofed(venue?.id)&&<><i/>{tr(roofNames[roof])}</>}</p>
-          {chosen&&ready&&!quietMorning&&<button className={`${styles.seatLink} ${styles.watch}`} onClick={()=>watch('baseline')}><Icon name="ball"/>{tr('近看比赛')}</button>}
           {isRoofed(venue?.id)&&<button className={styles.seatLink} onClick={openSeats}><Icon name="seat"/>{tr('选择座区')}<Icon name="next"/></button>}
           {chosen&&ready&&<>
             {playable.length>1&&<select className={styles.courtChoice} aria-label={tr('选择球场')} value={courtKey?chosen.key:''} onChange={e=>navigate({view:'hero',destination:venue?.id,court:e.target.value})}>

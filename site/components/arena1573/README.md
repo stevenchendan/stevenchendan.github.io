@@ -2,7 +2,7 @@
 
 ## Interactive experience
 
-Open `/ao/?arena=1573&view=match&end=near` or choose **Watch rally** from a court or seat. The three camera settings are `baseline`, `near` and `far`. Use half speed or pause and advance by 20 ms. **Next hit** follows the selected player or either player at the baseline. **Back** returns to the previous seat or court. Rod Laver and Margaret Court also have `walk` and `tunnel` views along the player passage. These camera paths cover the tunnel and sideline.
+Open `/ao/?arena=1573&view=match&end=near` for a close view. The three camera settings are `baseline`, `near` and `far`. Use half speed or pause and advance by 20 ms. **Next hit** follows the selected player or either player at the baseline. **Back** returns to the court overview. Rod Laver and Margaret Court also have `walk` and `tunnel` views along the player passage. These camera paths cover the tunnel and sideline.
 
 The 31 courts play seeded four-point sequences. All close views use the same skinned rig with four original portraits. The right hand carries the racket. A two-joint solve keeps the left palm on the upper grip for a two-handed backhand. Each run has court-space footprints that also drive the running cycle. After changing a stroke, check the centre of the strung face against `strokeContacts.ts`, rebake the motion atlas and refresh the asset revisions. See the [athlete sources and checks](../../../scripts/assets/tennis/README.md).
 
