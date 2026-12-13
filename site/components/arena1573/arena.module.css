@@ -167,6 +167,26 @@
 .courtChoice {pointer-events:auto; min-height:38px; margin:8px 7px 0 0; padding:0 6px; border:1px solid #ffffff86; border-radius:5px; background:#102c38; color:white; font:inherit; font-size:12px;}
 .seatLink svg {width:15px;height:15px;}
 .seatLink+.seatLink {margin-left:7px;}
+.seatLink.watch { color:var(--surface); background:var(--accent); border-color:transparent; margin-right:6px; }
+.seatLink.watch+.seatLink { margin-left:0; }
+.matchInfo, .matchTools, .matchInfo button, .matchTools button { display:flex; align-items:center; }
+.matchInfo { position:absolute; z-index:12; bottom:18px; left:var(--gutter); gap:14px; max-width:calc(100% - 210px); }
+.matchInfo strong { font-size:clamp(14px,1.5vw,22px); line-height:1.2; letter-spacing:-.025em; text-shadow:0 1px 6px #10252e; }
+.matchInfo button, .matchTools button { justify-content:center; gap:5px; flex:none; min-height:44px; min-width:44px; border:1px solid #68808a; border-radius:6px; background:#11252def; font-size:13px; font-weight:600; }
+.matchInfo button { padding:0 12px; }
+.matchInfo svg, .matchTools svg { width:16px; height:16px; }
+.matchTools { gap:5px; }
+.matchTools button[aria-pressed=true], .matchTools button:last-child { background:var(--accent); border-color:var(--accent); color:var(--surface); }
+.matchStrip .cameraCard { padding:0 10px; font-size:13px; font-weight:600; justify-content:center; }
+@media(max-width:760px){
+  .matchInfo { max-width:calc(100% - 68px); gap:4px; }
+  .matchInfo button { padding:0 6px; }
+  .matchStrip .cameraCard { font-size:11px; padding:0 4px; min-width:42px; }
+  .cameraNav:has(.matchStrip) { gap:6px; }
+  .matchStrip { gap:3px; }
+  .matchTools { gap:3px; }
+  .seatLink.watch { padding:0 8px; gap:5px; }
+}
 @media(max-width:1100px) { .railHeading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .backToView {position:absolute;z-index:13;top:73px;right:var(--gutter);display:flex;align-items:center;gap:7px;min-height:38px;padding:0 12px;color:#fff;background:#213c46f2;border:1px solid #ffffff42;border-radius:7px;font-size:12px;font-weight:650;}
 .backToView:hover {background:#152e38;}

@@ -57,7 +57,7 @@ export function tailorAthlete(mesh,models,dress=false){
     source.push({p,n,joints:[0,1,2,3].map(k=>attr.skinIndex.getComponent(i,k)),weights:[0,1,2,3].map(k=>attr.skinWeight.getComponent(i,k))});
   }
   for(const v of source)v.n.copy(normals.get(key(v.p))).normalize();
-  const pos=[],normal=[],colors=[],joints=[],weights=[];
+  const pos=[],normal=[],colors=[],joints=[],weights=[],gripDelta=[];
   const origin=new T.Vector3(),direction=new T.Vector3();
   // A relaxed cut hangs from the shoulder and hip. Low folds gather above
   // each hem, with the outer thigh lifted slightly at the side vent.
@@ -95,7 +95,10 @@ export function tailorAthlete(mesh,models,dress=false){
       }
       surfaceNormal.sub(slope.addScaledVector(v.n,-slope.dot(v.n))).normalize();
     }
-    origin.copy(v.p).addScaledVector(v.n,v.clothShell?0:athletic+lift);
+    // The cut and the skin bridge share a ring. Fade out the offset at
+    // that exact boundary so lifted shoulder panels cannot open a hole.
+    const collarFade=1-smooth(v.p.y,1.435,1.455);
+    origin.copy(v.p).addScaledVector(v.n,v.clothShell?0:athletic+lift*collarFade);
     if(dress){
       // Fit the torso between the existing neck, wrists and hip sockets.
       // The running and striking skeleton remains at the captured landmarks.
@@ -105,6 +108,8 @@ export function tailorAthlete(mesh,models,dress=false){
       origin.z+=torso*(.025*rib*smooth(v.p.z,.015,.085)-.10*waist*v.p.z);
     }
     origin.applyMatrix4(local).toArray(pos,pos.length);
+    if(v.grip)v.grip.toArray(gripDelta,gripDelta.length);
+    else gripDelta.push(0,0,0);
     direction.copy(surfaceNormal).applyNormalMatrix(normalToLocal).toArray(normal,normal.length);
     color.toArray(colors,colors.length);
     for(let i=0;i<4;i++){joints.push(v.joints[i]??0);weights.push(v.weights[i]??0);}
@@ -147,7 +152,7 @@ export function tailorAthlete(mesh,models,dress=false){
         if(dress){color=shorts;offset=.003;}
         else {garment='shorts';color=measure(p,'shortStripe')>0 || measure(p,'shortHem')<.009?shortsPanel:shorts;}
       }
-      if(!dress && measure(p,'shirtHem')>=0 && measure(p,'neckline')<0 && Math.abs(p.x)<.34){
+      if(!dress && measure(p,'shirtHem')>=0 && Math.abs(p.x)<.34){
         garment='jersey';
         const seam=measure(p,'raglan'),side=measure(p,'sidePanel');
         color=(side>0 && p.y<1.26)||(p.y>1.27&&seam>.004)?jerseyPanel:jersey;
@@ -201,10 +206,10 @@ export function tailorAthlete(mesh,models,dress=false){
     function collar(row,j){
       const u=j/48,a=.115+u*(2*Math.PI-.230),s=Math.sin(a),c=Math.cos(a);
       const tip=Math.exp(-((Math.min(u,1-u)-.082)**2/.0019));
-      const rx=[.074,.081,.103][row],rz=[.089,.096,.120][row];
-      const y=[1.461,1.481,1.438][row]-.009*c-(row===2?.045*tip:0);
-      const p=new T.Vector3((rx+(row===2?.031*tip:0))*s,y,rz*c-.011+(row===2?.018*tip:0));
-      return {p,joints:[spine,neck],weights:[.92,.08]};
+      const rx=[.102,.084,.124][row],rz=[.108,.092,.129][row];
+      const y=[1.450,1.490,1.424][row]-.009*c-(row===2?.032*tip:0);
+      const p=new T.Vector3((rx+(row===2?.017*tip:0))*s,y,rz*c-.015+(row===2?.019*tip:0));
+      return {p,joints:[spine,neck],weights:row===1?[.25,.75]:[.92,.08]};
     }
     for(let j=0;j<48;j++){
       fabricQuad(collar(0,j),collar(0,j+1),collar(1,j+1),collar(1,j),jerseyPanel);
@@ -231,15 +236,18 @@ export function tailorAthlete(mesh,models,dress=false){
     const norm=new T.Matrix3().getNormalMatrix(matrix);
     const joint=mesh.skeleton.bones.findIndex(b=>b.name===boneName);
     const g=part.geometry,indices=g.index?.array??Array.from({length:g.attributes.position.count},(_,i)=>i);
+    const gripShape=g.morphAttributes.position?.[0];
+    const toMesh=new T.Matrix3().setFromMatrix4(new T.Matrix4().multiplyMatrices(local,matrix));
     for(const i of indices){
       const p=new T.Vector3().fromBufferAttribute(g.attributes.position,i).applyMatrix4(matrix);
       const n=new T.Vector3().fromBufferAttribute(g.attributes.normal,i).applyNormalMatrix(norm);
-      vertex({p,n,joints:[joint],weights:[1]},boneName.endsWith('Hand')?skinTone:new T.Color().fromBufferAttribute(g.attributes.color,i));
+      const grip=gripShape?new T.Vector3().fromBufferAttribute(gripShape,i).applyMatrix3(toMesh):undefined;
+      vertex({p,n,grip,joints:[joint],weights:[1]},boneName.endsWith('Hand')?skinTone:new T.Color().fromBufferAttribute(g.attributes.color,i));
     }
   }
   // Connect the original forearm boundary to the Blender wrist in bind space.
   // Each side of the seam retains its own skin weights as the wrist extends.
-  function joinRings(arm,palm,axis){
+  function joinRings(arm,palm,axis,color=skinTone){
     const ring=list=>{
       const centre=list.reduce((p,v)=>p.add(v.p),new T.Vector3()).divideScalar(list.length);
       return list.map(v=>({v,angle:T.MathUtils.euclideanModulo(Math.atan2(v.p.z-centre.z,v.p[axis]-centre[axis]),2*Math.PI)})).sort((a,b)=>a.angle-b.angle);
@@ -249,7 +257,7 @@ export function tailorAthlete(mesh,models,dress=false){
     function face(v,u,w){
       const normal=u.p.clone().sub(v.p).cross(w.p.clone().sub(v.p));
       const out=normal.dot(v.n.clone().add(u.n).add(w.n))>=0?[v,u,w]:[v,w,u];
-      for(const e of out)vertex(e,skinTone);
+      for(const e of out)vertex(e,color);
     }
     let i=0,j=0;
     while(i<a.length||j<b.length){
@@ -269,7 +277,14 @@ export function tailorAthlete(mesh,models,dress=false){
   const vertices=Array.from({length:throat.attributes.position.count},(_,i)=>{
     const p=new T.Vector3().fromBufferAttribute(throat.attributes.position,i);
     const n=new T.Vector3().fromBufferAttribute(throat.attributes.normal,i);
-    const w=T.MathUtils.smoothstep(p.y,baseHeight,1.51);
+    // The source sculpt includes part of the trapezius. Ease it into the
+    // shirt opening instead of rigidly raising the shoulders with the head.
+    const fit=1-smooth(p.y,baseHeight,1.515);
+    const radial=new T.Vector3(p.x,0,p.z+.022).normalize();
+    p.x=T.MathUtils.lerp(p.x,.069*radial.x,fit);
+    p.z=T.MathUtils.lerp(p.z,.074*radial.z-.019,fit);
+    n.lerp(radial,fit).normalize();
+    const w=smooth(p.y,baseHeight,1.515);
     return {p,n,joints:[neck,head],weights:[1-w,w]};
   });
   for(let i=0;i<throat.index.count;i+=3){
@@ -280,7 +295,7 @@ export function tailorAthlete(mesh,models,dress=false){
       for(let j=1;j<poly.length-1;j++)for(const v of [poly[0],poly[j],poly[j+1]])vertex(v,skinTone);
     }
   }
-  joinRings(collarEdge,throatRing,'x');
+  joinRings(collarEdge,throatRing,'x',dress?skinTone:jersey);
   for(const side of ['Left','Right']){
     graft(models.getObjectByName('Shoe'+side),side+'Foot');
     const hand=mesh.skeleton.bones.find(b=>b.name===side+'Hand');
@@ -300,6 +315,7 @@ export function tailorAthlete(mesh,models,dress=false){
   const geometry=new T.BufferGeometry();
   for(const [name,data,size] of [['position',pos,3],['normal',normal,3],['color',colors,3],['skinWeight',weights,4]])geometry.setAttribute(name,new T.Float32BufferAttribute(data,size));
   geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4));
+  geometry.setAttribute('gripDelta',new T.Float32BufferAttribute(gripDelta,3));
   mesh.geometry=mergeVertices(geometry,1e-5);
   // One relative shape changes the shoulder, ribcage and leg silhouette in
   // bind space. Keeping the joints fixed preserves shoe and grip contacts.
@@ -319,8 +335,10 @@ export function tailorAthlete(mesh,models,dress=false){
     delta.applyMatrix3(toLocal).toArray(build,build.length);
   }
   fitted.morphTargetsRelative=true;
-  fitted.morphAttributes.position=[new T.Float32BufferAttribute(build,3)];
+  fitted.morphAttributes.position=[new T.Float32BufferAttribute(build,3),fitted.getAttribute('gripDelta')];
+  fitted.deleteAttribute('gripDelta');
   fitted.morphAttributes.position[0].name='AthleticBuild';
+  fitted.morphAttributes.position[1].name='Grip';
   mesh.updateMorphTargets();
   mesh.material.name='Athlete kit';
 }

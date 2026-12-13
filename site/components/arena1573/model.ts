@@ -20,7 +20,7 @@ import { arenaEntryFacilities, eventFacilities } from './EventFacilities';
 import { routeFinish } from './eventLayout';
 import { EVENT_CONCOURSE, GROUND, GroundSurfaces } from './ground';
 import {arenaEntries,carveEntries,entrance} from './arenaAccess';
-import {insidePassage,passage} from './bowlAccess';
+import {insidePassage,passage,playerEntry} from './bowlAccess';
 import {showCourtEnvelope} from './showCourtEnvelope';
 
 // The structure and the luminous heads must share the same map positions.
@@ -202,7 +202,7 @@ function addSeatMounts(group:T.Group,chairs:T.InstancedMesh){
 // colours and pedestrian paths cannot read as the arena floor.
 function arenaBowl(b:Builder,x:number,z:number,w:number,d:number,onlySeats=false,rows=22,drawCourt=true,spectators?:T.Group){
   const passages=b.group.userData.venue==='mca'?[
-    {name:'Player entry',x:x+13,z:z-10,yaw:-Math.PI/2,width:3,height:2.8,depth:15},
+    playerEntry('mca',x,z),
     ...[-1,1].flatMap(side=>[-12,12].map(dz=>({name:'Concourse passage',x:x+side*26.06,z:z+dz,yaw:-side*Math.PI/2,width:2.8,height:2.6,base:6.59,depth:7}))),
   ]:[];
   const seatPositions:{x:number;y:number;z:number;angle:number}[]=[];

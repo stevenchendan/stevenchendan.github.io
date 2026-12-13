@@ -7,7 +7,15 @@ import {rodLaverSeatEye} from './rodLaverProfile';
 export type View = 'hero' | 'plan' | 'seat' | 'precinct' | 'ao';
 export type Light = 'day' | 'golden' | 'night' | 'rain' | 'solar';
 export type Theme = 'classic' | 'ink';
-export type Shot = {view:View;serial:number;stand?:Stand;destination?:string;section?:SectionId;court?:string;home?:boolean;preset?:boolean;storm?:boolean};
+export type MatchView='baseline'|'near'|'far'|'walk'|'tunnel';
+export type Shot = {view:View;serial:number;stand?:Stand;destination?:string;section?:SectionId;court?:string;home?:boolean;preset?:boolean;storm?:boolean;match?:MatchView};
+export const hasTunnel=(venue?:string)=>venue==='rla'||venue==='mca';
+export function matchView(view:string|null,end:string|null,arena?:string):MatchView|undefined{
+  if(view!=='match')return;
+  if(end==='near'||end==='far')return end;
+  if((end==='walk'||end==='tunnel')&&hasTunnel(arena))return end;
+  return 'baseline';
+}
 // Use Melbourne time on the daylight clock, independent of sunrise and the visitor's timezone.
 export function isQuietMorning(light:Light,minutes:number){
   return light==='solar'&&minutes>=5*60&&minutes<7*60;

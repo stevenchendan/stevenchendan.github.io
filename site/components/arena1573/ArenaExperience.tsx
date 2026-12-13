@@ -2,10 +2,10 @@
 
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ContextData } from './model';
-import type {LoadProgress} from './ArenaScene';
+import type {LoadProgress,RallySeek} from './ArenaScene';
 import {courtDirectory,venueCourts} from './courtPlacements';
 import { getTranslator, type Language } from './i18n';
-import { destinations, homeShot, points, views, isRoofed, isQuietMorning, type Light, type Shot, type Theme, type View } from './views';
+import { hasTunnel, matchView, type MatchView, destinations, homeShot, points, views, isRoofed, isQuietMorning, type Light, type Shot, type Theme, type View } from './views';
 import SectionPicker from './SectionPicker';
 import GroundsPlan from './GroundsPlan';
 import Autographs from './Autographs';
@@ -162,6 +162,9 @@ export default function ArenaExperience(){
   const [shade,setShade]=useState<ShadeResult|null>(null);
   const [rotate,setRotate]=useState(false),[context,setContext]=useState(true),[crowd,setCrowd]=useState(true);
   const [markers,setMarkers]=useState(false),[rally,setRally]=useState(true);
+  const seek=useRef<RallySeek|null>(null);
+  const [halfSpeed,setHalfSpeed]=useState(false);
+  const returnShot=useRef<Shot|null>(null);
   const [reducedMotion,setReducedMotion]=useState(true);
   const [panel,setPanel]=useState<Panel|null>(null),[selected,setSelected]=useState<string|null>(null);
   const [cinema,setCinema]=useState(false),[toast,setToast]=useState('');
@@ -221,7 +224,7 @@ export default function ArenaExperience(){
     const box=strip.getBoundingClientRect(),button=item.getBoundingClientRect();
     if(button.left<box.left)strip.scrollLeft+=button.left-box.left;
     else if(button.right>box.right)strip.scrollLeft+=button.right-box.right;
-  },[shot.view,cinema,language]);
+  },[shot.view,shot.match,cinema,language]);
   useEffect(()=>{
     if(!seatedStudy||sunPlaying)return;
     const url=new URL(window.location.href);
@@ -255,16 +258,17 @@ export default function ArenaExperience(){
       if(arena)url.searchParams.set('arena',arena);
       history.replaceState(history.state,'',url);
     }
+    const match=matchView(query.get('view'),query.get('end'),arena);
     const preset=views.find(v=>v.id===query.get('view'))?.id;
     if(isRoofed(arena)){
       const choice=seatSections[arena].find(s=>String(s.id)===sectionId)??(preset==='seat'?baselineSection(arena):undefined);
       if(choice){setLight(arena==='rla'&&query.get('light')==='golden'?'golden':'solar');setSolarDate(readSeatDate(query));setTimeChosen(query.has('time'));setStudyClosed(query.get('roof')==='closed');}
       else {setLight('day');setSolarDate(openingDay);}
       setSeatVenue(arena);setSection(choice?.id??null);
-      setShot(choice?{view:'seat',serial:1,destination:arena,section:choice.id}:{view:preset??'hero',preset:!!preset,destination:arena,court,serial:1});
+      setShot(choice?{view:'seat',serial:1,destination:arena,section:choice.id}:{view:preset??'hero',preset:!!preset,destination:arena,court,serial:1,match});
     }else if(arena&&destinations.some(d=>d.id===arena)){
       setLight('day');setSolarDate(openingDay);
-      setShot({view:preset??(court||arena==='1573'?'hero':'ao'),preset:!!preset,destination:arena,court,serial:1});
+      setShot({view:preset??(court||match||arena==='1573'?'hero':'ao'),preset:!!preset,destination:arena,court,serial:1,match});
     }
     if(query.get('light')==='rain'){
       setLight('rain');setWatchStorm(query.get('storm')==='1');
@@ -305,6 +309,11 @@ export default function ArenaExperience(){
     url.searchParams.delete('court');url.searchParams.delete('end');
     if(next.court)url.searchParams.set('court',next.court);
     if(next.preset)url.searchParams.set('view',next.view);
+    if(next.match){
+      url.searchParams.set('view','match');url.searchParams.set('end',next.match);
+    }else{
+      returnShot.current=null;setHalfSpeed(false);
+    }
     if(next.destination&&!next.home)url.searchParams.set('arena',next.destination);
     if(next.section!==undefined)url.searchParams.set('section',String(next.section));
     history.replaceState(history.state,'',url);
@@ -314,6 +323,9 @@ export default function ArenaExperience(){
     setShot(previous=>({...next,serial:previous.serial+1}));
     setRotate(false);setPanel(null);setSelected(null);
   },[unlockSound]);
+  const exitMatch=useCallback(()=>{
+    navigate(returnShot.current??{view:'hero',destination:shot.destination,court:shot.court});
+  },[navigate,shot.destination,shot.court]);
   const openSeats=useCallback(()=>{
     if(isRoofed(captionVenueId)&&captionVenueId!==seatVenue){setSeatVenue(captionVenueId);setSection(null);}
     if(light!=='solar')setStudyClosed(light==='rain');
@@ -367,7 +379,7 @@ export default function ArenaExperience(){
   useEffect(()=>{
     const handler=(event:KeyboardEvent)=>{
       if(event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||panel)return;
-      if(event.key==='Escape'){setCinema(false);setPlaying(false);return;}
+      if(event.key==='Escape'){if(!cinema&&shot.match){exitMatch();return;}setCinema(false);setPlaying(false);return;}
       if(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input,select,textarea')))return;
       if(cinema){
         if(presentable&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){
@@ -383,11 +395,11 @@ export default function ArenaExperience(){
       if(!ready)return;
       if(event.key.toLowerCase()==='h')setMarkers(value=>!value);
       if(event.code==='Space' && !(event.target instanceof HTMLElement && event.target.closest('button,a'))){
-        event.preventDefault();setRotate(value=>!value);
+        event.preventDefault();if(shot.match)setRally(value=>!value);else setRotate(value=>!value);
       }
     };
     window.addEventListener('keydown',handler);return ()=>window.removeEventListener('keydown',handler);
-  },[navigate,selectView,panel,ready,presentable,cinema]);
+  },[navigate,selectView,panel,ready,presentable,cinema,shot.match,exitMatch]);
   useEffect(()=>{if(toast){const timer=setTimeout(()=>setToast(''),3500);return ()=>clearTimeout(timer);}},[toast]);
   function toggleCinema(){
     if(cinema){setPlaying(false);setCinema(false);return;}
@@ -421,6 +433,14 @@ export default function ArenaExperience(){
   const playable=venueCourts(directory,venue?.id??(!freeView&&shot.view==='hero'?'1573':undefined));
   const courtKey=freeView?focusedCourt?.key:shot.court;
   const chosen=playable.find(c=>c.key===courtKey)??playable[0];
+  const match=chosen?sceneShot.match:undefined;
+  function watch(view:MatchView){
+    if(!chosen)return;
+    if(!shot.match){
+      returnShot.current=freeView?{view:'hero',destination:chosen.venue,court:chosen.key,serial:shot.serial}:shot;
+    }
+    navigate({view:'hero',match:view,destination:chosen.venue,court:chosen.key});
+  }
   const showStandComparison=venue?.id==='1573'||(!freeView&&!venue&&shot.view!=='ao'&&shot.view!=='precinct');
   const wide=freeView?focusedCourt?.key!=='1573':!!venue||shot.view==='ao'||shot.view==='precinct';
   const title=chosen&&courtKey?chosen[language]:venue?tr(venue.name):wide?tr('墨尔本公园'):'1573 Arena';
@@ -475,7 +495,7 @@ export default function ArenaExperience(){
         <img src={`/images/court-atlas/${staticView}.webp`} alt={tr(activeView.label)} fetchPriority="high"/>
       </picture>}
       {!failure&&data&&<div className={styles.viewport}>
-        <SceneBoundary onFailure={onFailure}><Suspense fallback={null}><ArenaScene matchAudio={matchSound.audio} onFilmPrepared={onFilmPrepared} shadowCourt={shadowCourt} movingSun={sunPlaying&&light==='solar'&&!cinema} onFocus={onFocus} {...{data,shot:sceneShot,light,rotate,quietMorning,crowd:crowd&&!quietMorning,ready,onProgress,onSelect,onReady,onInteract,language,theme,sun,onFailure,reducedMotion,compassRef,onCut}} rally={cinema?playing&&presentable:rally&&!quietMorning} compareStands={showStandComparison&&panel==='settings'} closedStudyRoof={light==='solar'&&seatedStudy&&studyClosed} chapter={cinema?chapter:null} playing={cinema&&playing&&presentable} context={cinema||context} onRoof={setRoof} markers={markers&&!cinema} onShade={setShade} canvasRef={canvas}/></Suspense></SceneBoundary>
+        <SceneBoundary onFailure={onFailure}><Suspense fallback={null}><ArenaScene seek={seek} halfSpeed={halfSpeed} matchAudio={matchSound.audio} onFilmPrepared={onFilmPrepared} shadowCourt={shadowCourt} movingSun={sunPlaying&&light==='solar'&&!cinema} onFocus={onFocus} {...{data,shot:sceneShot,light,rotate,quietMorning,crowd:crowd&&!quietMorning,ready,onProgress,onSelect,onReady,onInteract,language,theme,sun,onFailure,reducedMotion,compassRef,onCut}} rally={cinema?playing&&presentable:rally&&!quietMorning} compareStands={showStandComparison&&panel==='settings'} closedStudyRoof={light==='solar'&&seatedStudy&&studyClosed} chapter={cinema?chapter:null} playing={cinema&&playing&&presentable} context={cinema||context} onRoof={setRoof} markers={markers&&!cinema&&!match} onShade={setShade} canvasRef={canvas}/></Suspense></SceneBoundary>
       </div>}
       <div className={styles.shade}/>
       {!cinema&&!loading&&<div className={styles.stageBar}>
@@ -500,10 +520,19 @@ export default function ArenaExperience(){
         </div>
       </div>}
       <div className={styles.stageFooter}>
-        {!cinema&&!loading&&<div className={styles.caption} aria-live="polite">
+        {!cinema&&!loading&&match&&<div className={styles.matchInfo}>
+          <button onClick={exitMatch}><Icon name="previous"/>{tr('返回')}</button>
+          {rally||quietMorning?<strong>{title}</strong>:<>
+            <button aria-label={tr('上一帧')} title={tr('上一帧')} onClick={()=>seek.current?.(-1)}><Icon name="previous"/></button>
+            <button aria-label={tr('下一帧')} title={tr('下一帧')} onClick={()=>seek.current?.(1)}><Icon name="next"/></button>
+            <button onClick={()=>seek.current?.('hit')}>{tr('下一拍')}</button>
+          </>}
+        </div>}
+        {!cinema&&!loading&&!match&&<div className={styles.caption} aria-live="polite">
           <p className={styles.location}><Icon name="pin"/>{tr(wide?'澳大利亚墨尔本':'澳大利亚 · 墨尔本公园')}</p>
           <h1>{title}</h1>
           <p className={styles.facts}>{caption}{!wide&&<><i/>{shot.view==='plan'?'23.77 × 10.97 m':seats?`${seats.toLocaleString(language)} ${tr('模型座椅').toLowerCase()}`:'23.77 × 10.97 m'}</>}{isRoofed(venue?.id)&&<><i/>{tr(roofNames[roof])}</>}</p>
+          {chosen&&ready&&!quietMorning&&<button className={`${styles.seatLink} ${styles.watch}`} onClick={()=>watch('baseline')}><Icon name="ball"/>{tr('近看比赛')}</button>}
           {isRoofed(venue?.id)&&<button className={styles.seatLink} onClick={openSeats}><Icon name="seat"/>{tr('选择座区')}<Icon name="next"/></button>}
           {chosen&&ready&&<>
             {playable.length>1&&<select className={styles.courtChoice} aria-label={tr('选择球场')} value={courtKey?chosen.key:''} onChange={e=>navigate({view:'hero',destination:venue?.id,court:e.target.value})}>
@@ -539,7 +568,23 @@ export default function ArenaExperience(){
       {(ready||cinema)&&<button className={styles.cinema} disabled={!interactive} aria-pressed={cinema} onClick={toggleCinema}><Icon name={cinema?'exit':'cinema'}/><span>{tr(cinema?'退出影院模式':'影院模式')}</span></button>}
       {theme==='ink'&&ready&&!cinema&&<span className={styles.inkNote}>{tr('远山为艺术化背景，并非当地地貌。')}</span>}
     </section>
-    {!cinema&&<nav className={styles.cameraNav} aria-labelledby="camera-heading">
+    {!cinema&&match&&<nav className={styles.cameraNav} aria-label={tr('比赛视角')}>
+      <div className={styles.railHeading}><h2>{tr('比赛视角')}</h2><p className={styles.gesture}>{tr('拖动环顾 · 滚轮缩放')}</p></div>
+      <div ref={cameraStrip} className={`${styles.filmstrip} ${styles.matchStrip}`}>
+        {(['baseline','near','far'] as const).map((angle,i)=>
+          <button key={angle} className={styles.cameraCard} aria-pressed={match===angle} onClick={()=>watch(angle)}>
+            {tr(['底线','球员一','球员二'][i])}
+          </button>)}
+        {hasTunnel(venue?.id)&&<button className={styles.cameraCard} aria-pressed={match==='walk'||match==='tunnel'} onClick={()=>watch(match==='walk'?'tunnel':'walk')}>
+          {tr(match==='walk'?'退场':'入场')}
+        </button>}
+      </div>
+      <div className={styles.matchTools}>
+        <button disabled={quietMorning} aria-label={tr('半速播放')} aria-pressed={halfSpeed} onClick={()=>setHalfSpeed(v=>!v)}>½×</button>
+        <button disabled={quietMorning} aria-label={tr(rally?'暂停比赛':'继续比赛')} onClick={()=>setRally(v=>!v)}><Icon name={rally?'pause':'play'}/></button>
+      </div>
+    </nav>}
+    {!cinema&&!match&&<nav className={styles.cameraNav} aria-labelledby="camera-heading">
       <div className={styles.railHeading}><h2 id="camera-heading">{tr('相机视角')}</h2>{ready&&<p className={styles.gesture}><span className={styles.north} title={tr('地理北向参考 · 8°')}><i ref={compassRef}/>N</span><Icon name="mouse"/><span>{tr(sceneShot.section===undefined?'拖动旋转 · 滚轮缩放':'拖动环顾 · 滚轮缩放')}</span><b>{tr(sceneShot.section===undefined?'拖动旋转 · 双指缩放':'拖动环顾看台')}</b></p>}</div>
       <div ref={cameraStrip} className={styles.filmstrip}>{views.map((view,index)=><button className={styles.cameraCard} key={view.id} aria-label={tr(view.label)} aria-pressed={!stormView&&shot.view===view.id} title={`${tr(view.label)} · ${view.id==='seat'&&nearestSeatCourt?nearestSeatCourt[language]:subjectCourt?.[language]??tr(subjectVenue?.name??'墨尔本公园')} (${index+1})`} onClick={()=>selectView(view.id)}>
         <span aria-hidden="true" className={styles.thumb} style={!cameraImage?undefined:{
@@ -569,7 +614,7 @@ export default function ArenaExperience(){
           {[{name:'周边建筑',value:context,set:setContext,locked:light==='solar'},{name:'显示标签',value:markers,set:setMarkers},{name:'活动人群',value:crowd,set:setCrowd}].map(row=><label key={row.name} className={styles.switch}><span>{tr(row.name)}</span><input type="checkbox" disabled={row.locked} checked={row.value} onChange={e=>row.set(e.target.checked)}/></label>)}
         </fieldset>
         <fieldset disabled={!!failure} onChange={unlockSound} className={styles.section}><legend>{tr('动态效果')}</legend>
-          <label className={styles.switch}><span>{tr('自动环绕')}</span><input type="checkbox" checked={rotate} onChange={toggleOrbit}/></label>
+          <label className={styles.switch}><span>{tr('自动环绕')}</span><input type="checkbox" disabled={!!match} checked={rotate} onChange={toggleOrbit}/></label>
           <label className={styles.switch}><span>{tr('球员回合')}</span><input type="checkbox" checked={rally} onChange={e=>setRally(e.target.checked)}/></label>
         </fieldset>
         <button className={styles.solarButton} disabled={!!failure} aria-pressed={light==='solar'} aria-expanded={light==='solar'} onClick={setSolar}><Icon name="solar"/>{tr('夏日日照')}<span aria-hidden="true">{light==='solar'?'−':'+'}</span></button>

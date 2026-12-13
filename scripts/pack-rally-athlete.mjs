@@ -69,9 +69,12 @@ for(const [name,role] of [['CapPlayer','TennisCap'],['BandPlayer','HeadbandPlaye
   const head=portraits.getObjectByName(name);head.name=role;
   const g=head.geometry;
   const [detailed]=MeshoptSimplifier.simplify(Uint32Array.from(g.index.array),g.attributes.position.array,3,8500*3,.00055,['LockBorder']);
-  const [distant]=MeshoptSimplifier.simplify(detailed,g.attributes.position.array,3,520*3,.009,['Permissive']);
-  head.userData.distantIndices=Array.from(distant);
   g.setIndex(new T.BufferAttribute(Uint16Array.from(detailed),1));
+  // Compact the blink targets along with the visible portrait. Distant
+  // indices must reference the compact vertex order too.
+  head.geometry=mergeVertices(g,1e-6);
+  const [distant]=MeshoptSimplifier.simplify(head.geometry.index.array,head.geometry.attributes.position.array,3,520*3,.009,['Permissive']);
+  head.userData.distantIndices=Array.from(distant);
   athlete.getObjectByName('Head').attach(head);
 }
 

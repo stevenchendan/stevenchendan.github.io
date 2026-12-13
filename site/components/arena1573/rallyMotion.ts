@@ -65,9 +65,12 @@ export function compileRally(exchange:ShotSpec[]){
   const metres=[0,0];
   const paths=strokes.map((start,i)=>{
     const end=strokes[(i+2)%strokes.length],sid=i%2;
-    const midX=start.rootX*.48+end.rootX*.12;
+    // A point's first return starts from the receiving half, independent of
+    // the synthetic run-out waypoints at the far end of the loop.
+    const returning=strokes[(i+1)%strokes.length].kind==='serve';
+    const midX=returning?Math.sign(end.contact[0])*1.28:start.rootX*.48+end.rootX*.12;
     const advancing=Math.abs(end.rootZ)<Math.abs(start.rootZ);
-    const midZ=lerp(start.rootZ,end.rootZ,advancing?.54:.24);
+    const midZ=returning?Math.sign(end.rootZ)*13.55:lerp(start.rootZ,end.rootZ,advancing?.54:.24);
     const first=Math.hypot(midX-start.rootX,midZ-start.rootZ);
     const second=Math.hypot(end.rootX-midX,end.rootZ-midZ);
     const base=metres[sid];
@@ -86,8 +89,9 @@ export function compileRally(exchange:ShotSpec[]){
     const outbound=sinceHit<start.flight;
     const x0=outbound?start.rootX:path.midX, z0=outbound?start.rootZ:path.midZ;
     const x1=outbound?path.midX:end.rootX,z1=outbound?path.midZ:end.rootZ;
-    const duration=outbound?start.flight-.17:other.flight-.19;
-    const u=clamp((outbound?sinceHit-.17:sinceHit-start.flight)/duration);
+    const reaction=other.kind==='serve'?.105:0;
+    const duration=outbound?start.flight-.17:other.flight-.19-reaction;
+    const u=clamp((outbound?sinceHit-.17:sinceHit-start.flight-reaction)/duration);
     const blend=smooth(u), rate=6*u*(1-u)/duration;
     const pathCycle=previous>shot?cycle-1:cycle;
     const travel=pathCycle*metres[id]+path.base+(outbound?path.first*blend:path.first+path.second*blend);
@@ -100,10 +104,12 @@ export function compileRally(exchange:ShotSpec[]){
     // Shuffle short adjustments facing the net. Turn into a crossover run
     // for the long chase, and face the incoming ball again as the feet set.
     const peakSpeed=1.5*Math.hypot(x1-x0,z1-z0)/duration;
-    const turn=smooth(clamp((peakSpeed-1)/2.5))*Math.sin(Math.PI*u)**2;
+    // Turn the hips into the chase before top speed, leave time to brake
+    // and square up. Keep the shoulders open on short lateral steps.
+    const turn=smooth(clamp((peakSpeed-1.35)/2.15))*smooth(clamp(u/.36))*smooth(clamp((1-u)/.40));
     const heading=Math.atan2(x0-x1,z0-z1);
-    const arc=Math.atan2(Math.sin(heading-facing),Math.cos(heading-facing));
-    const yaw=facing+Math.max(-1.48,Math.min(1.48,arc))*turn;
+    const arc=Math.atan2(Math.sin(heading-readyYaw),Math.cos(heading-readyYaw));
+    const yaw=facing+Math.max(-1.38,Math.min(1.38,arc))*turn;
     return {
       court:undefined as string|undefined,x:lerp(x0,x1,blend),z:lerp(z0,z1,blend),side,yaw,lookYaw:0,lookPitch:0,
       vx,vz,travel,turn,seconds:cycle*RALLY_SECONDS+strokes[shot].at+elapsed,

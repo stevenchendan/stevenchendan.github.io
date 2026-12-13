@@ -20,12 +20,14 @@ import Rain from './Rain';
 import Storm from './Storm';
 import {stormLayout,stormSites} from './stormSky';
 import CourtFloodlights from './CourtFloodlights';
-import { athleteModelUrl, athleteMotionUrl } from './athleteKits';
+import { athleteModelUrl, athleteMotionUrl, courtCrewUrl } from './athleteKits';
 import { bindSpectators, spectatorImagesSettled } from './seatedCrowd';
 import { addGroundPhotography, addParkTrees } from './PrecinctLandscape';
 import Visitors from './Visitors';
 import { venueVisible } from './venueVisibility';
 import { cameraFootprints, trackCameraFocus } from './cameraFocus';
+import {nextImpact} from './courtMatches';
+import {matchCamera,matchFov} from './matchCamera';
 import { presetCamera } from './cameraFraming';
 import { courtDirectory,venueCourts } from './courtPlacements';
 import { RoofMotion,type RoofStatus } from './roofs';
@@ -81,6 +83,7 @@ function Sky({horizon,zenith,dusk,elevation,axis,look}:{horizon:string;zenith:st
   </mesh>;
 }
 
+export type RallySeek=(step:-1|1|'hit')=>void;
 export type LoadProgress = {done:number;total:number;stage:'geometry'|'imagery'};
 type LoadingProps = {onProgress:(progress:LoadProgress)=>void;onFailure:()=>void};
 
@@ -208,7 +211,7 @@ function PrepareFilm({onPrepared}:{onPrepared:()=>void}){
   // Read the same decoded resources used by the actors. Suspense waits for all
   // of them even when an individual court is outside the opening camera shot.
   useGLTF(athleteModelUrl);
-  useGLTF('/models/tennis/court-crew.glb');
+  useGLTF(courtCrewUrl);
   useLoader(T.FileLoader,athleteMotionUrl,loader=>loader.setResponseType('arraybuffer'));
   const {gl,scene,camera,invalidate}=useThree();
   useEffect(()=>{
@@ -230,17 +233,21 @@ function PrepareFilm({onPrepared}:{onPrepared:()=>void}){
 type FilmProps={chapter:number|null;playing:boolean;onCut:()=>void};
 type Court=ReturnType<typeof courtDirectory>[number];
 type FocusProps={onFocus:(court:string|null|undefined)=>void};
-function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,language,onInteract,canvasRef,compassRef,chapter,playing,onCut,featured,filmTime}:FocusProps&{storm:ReturnType<typeof stormLayout>;data:ContextData;areas:ReturnType<typeof cameraFootprints>;selectedVenue:string;context:boolean;filmTime:React.RefObject<number>;shot:Shot;rotate:boolean;rain:boolean;language:Language;onInteract:()=>void;compassRef:React.RefObject<HTMLElement|null>;canvasRef:React.RefObject<HTMLCanvasElement|null>;featured?:Court}&FilmProps) {
+function Rig({time,reducedMotion,ready,faces,storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,language,onInteract,canvasRef,compassRef,chapter,playing,onCut,featured,filmTime}:FocusProps&{time:React.RefObject<number>;reducedMotion:boolean;ready:boolean;faces:T.Vector3[];storm:ReturnType<typeof stormLayout>;data:ContextData;areas:ReturnType<typeof cameraFootprints>;selectedVenue:string;context:boolean;filmTime:React.RefObject<number>;shot:Shot;rotate:boolean;rain:boolean;language:Language;onInteract:()=>void;compassRef:React.RefObject<HTMLElement|null>;canvasRef:React.RefObject<HTMLCanvasElement|null>;featured?:Court}&FilmProps) {
   const {camera,gl,scene,invalidate,size}=useThree();
   const controls=useRef<ComponentRef<typeof OrbitControls>>(null);
-  const seated=chapter===null&&(shot.section!==undefined||shot.view==='seat'&&shot.preset===true);
+  const match=chapter===null&&featured?shot.match:undefined;
+  const seated=chapter===null&&(!!match||shot.section!==undefined||shot.view==='seat'&&shot.preset===true);
   const gaze=useRef({yaw:0,pitch:0,fov:55});
-  const lastSeat=useRef<number|null>(null);
-  useEffect(()=>{
-    if(!seated||lastSeat.current===shot.serial)return;
-    lastSeat.current=shot.serial;
-    gaze.current={yaw:0,pitch:0,fov:shot.destination==='rla'?56:51};invalidate();
-  },[shot,seated,invalidate]);
+  const walk=useRef(0);
+  const aspect=size.width/Math.max(size.height,1);
+  const minFov=match?12:30;
+  useLayoutEffect(()=>{
+    if(match!=='walk'&&match!=='tunnel')walk.current=0;
+    if(!seated)return;
+    gaze.current={yaw:0,pitch:0,fov:match?matchFov(match,aspect):shot.destination==='rla'?56:51};
+    invalidate();
+  },[shot,seated,match,aspect,invalidate]);
   const [transitioning,setTransitioning]=useState(true);
   const manual=useRef(false);
   const readFocus=useMemo(()=>trackCameraFocus(areas,selectedVenue,context),[areas,selectedVenue,context]);
@@ -262,7 +269,7 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
       x=e.clientX;y=e.clientY;invalidate();
     };
     const release=(e:PointerEvent)=>{if(e.pointerId===pointer)pointer=null;};
-    const wheel=(e:WheelEvent)=>{if(seated){e.preventDefault();gaze.current.fov=T.MathUtils.clamp(gaze.current.fov+e.deltaY*.033,30,78);invalidate();}};
+    const wheel=(e:WheelEvent)=>{if(seated){e.preventDefault();gaze.current.fov=T.MathUtils.clamp(gaze.current.fov+e.deltaY*.033,minFov,78);invalidate();}};
     function keyboard(event:KeyboardEvent){
       const orbit=controls.current;
       if(chapter!==null || event.ctrlKey || event.metaKey || event.altKey || !orbit || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-'].includes(event.key))return;
@@ -271,7 +278,7 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
         if(event.key==='ArrowLeft')gaze.current.yaw+=.12;
         if(event.key==='ArrowRight')gaze.current.yaw-=.12;
         if(event.key==='ArrowUp'||event.key==='ArrowDown')gaze.current.pitch=T.MathUtils.clamp(gaze.current.pitch+(event.key==='ArrowUp'?.1:-.1),-1.1,1.48);
-        if('+=-'.includes(event.key))gaze.current.fov=T.MathUtils.clamp(gaze.current.fov+(event.key==='-'?4:-4),30,78);
+        if('+=-'.includes(event.key))gaze.current.fov=T.MathUtils.clamp(gaze.current.fov+(event.key==='-'?4:-4),minFov,78);
         invalidate();return;
       }
       const offset=camera.position.clone().sub(orbit.target),sphere=new T.Spherical().setFromVector3(offset);
@@ -287,7 +294,7 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
     element.addEventListener('pointerup',release);element.addEventListener('pointercancel',release);
     element.addEventListener('wheel',wheel,{passive:false});
     return ()=>{element.removeEventListener('keydown',keyboard);element.removeEventListener('pointerdown',down);element.removeEventListener('pointermove',move);element.removeEventListener('pointerup',release);element.removeEventListener('pointercancel',release);element.removeEventListener('wheel',wheel);};
-  },[camera,gl,language,onInteract,invalidate,seated,chapter]);
+  },[camera,gl,language,onInteract,invalidate,seated,chapter,minFov]);
   const destination=useMemo(()=>{
     if(shot.storm){
       return {target:storm.target,offset:new T.Spherical().setFromVector3(storm.eye)};
@@ -326,7 +333,7 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
   const firstFrame=useRef(true);
   const cut=useRef(false);
   useLayoutEffect(()=>{cut.current=false;invalidate();},[chapter,invalidate]);
-  useLayoutEffect(()=>{firstFrame.current=true;setTransitioning(true);invalidate();},[shot.section,shot.storm,chapter,invalidate]);
+  useLayoutEffect(()=>{firstFrame.current=true;setTransitioning(true);invalidate();},[shot.section,shot.storm,match,chapter,invalidate]);
   // A shared storm link opens a temporary view. A preset cannot reproduce
   // an orbit the visitor has panned, rotated or zoomed. Seats keep their gaze
   // separately and an explicit navigation always wins over the saved orbit.
@@ -391,8 +398,20 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
       if(playing&&u>=1&&!cut.current){cut.current=true;onCut();}
     }else if(seated){
       const {sphere,offset}=scratch;
-      offset.setFromSpherical(destination.offset);
-      camera.position.copy(destination.target).add(offset);
+      if(match&&featured){
+        const goal=match==='walk'?1:0;
+        if(reducedMotion)walk.current=goal;
+        else if(ready&&walk.current!==goal){
+          const step=Math.min(delta,.1)/5;
+          walk.current+=T.MathUtils.clamp(goal-walk.current,-step,step);
+          invalidate();
+        }
+        matchCamera(featured,match,time.current,walk.current,aspect,gaze.current.fov,camera.position,orbit.target,faces);
+        offset.copy(camera.position).sub(orbit.target);
+      }else{
+        offset.setFromSpherical(destination.offset);
+        camera.position.copy(destination.target).add(offset);
+      }
       sphere.setFromVector3(offset.negate());
       sphere.theta+=gaze.current.yaw;
       sphere.phi=T.MathUtils.clamp(sphere.phi-gaze.current.pitch,.06,Math.PI-.10);
@@ -443,7 +462,7 @@ function Rig({storm,areas,data,selectedVenue,context,onFocus,shot,rotate,rain,la
   return <OrbitControls ref={controls} enabled={chapter===null&&!seated} makeDefault zoomToCursor screenSpacePanning={false} enableDamping={!transitioning&&chapter===null} dampingFactor={.075} minDistance={1.5} maxDistance={2700} maxPolarAngle={Math.PI*.488} autoRotate={rotate&&!transitioning&&chapter===null&&!seated} autoRotateSpeed={.45} zoomSpeed={.7} target={cameras.hero.target} onStart={()=>{manual.current=true;setTransitioning(false);onInteract();}}/>;
 }
 
-function Scene({matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onFocus,data,shot,light:atlasLight,compareStands,closedStudyRoof:atlasRoof,rotate,context,crowd,markers,rally,ready,onProgress,onFailure,onSelect,onReady,onInteract,canvasRef,compassRef,language,theme,sun:atlasSun,onShade,onRoof,reducedMotion,chapter,playing,onCut}:FocusProps&LoadingProps&{matchAudio:MatchAudio|null;quietMorning:boolean;movingSun:boolean;shadowCourt?:string|null;onFilmPrepared:()=>void;ready:boolean;compareStands:boolean;closedStudyRoof:boolean;data:ContextData;shot:Shot;light:Light;rotate:boolean;context:boolean;crowd:boolean;markers:boolean;rally:boolean;onSelect:(id:string,court?:string)=>void;onReady:(seats:number)=>void;onInteract:()=>void;compassRef:React.RefObject<HTMLElement|null>;canvasRef:React.RefObject<HTMLCanvasElement|null>;language:Language;theme:Theme;sun:Sun;onShade:(result:ShadeResult|null)=>void;reducedMotion:boolean;onRoof:(status:RoofStatus)=>void}&FilmProps){
+function Scene({seek,halfSpeed,matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onFocus,data,shot,light:atlasLight,compareStands,closedStudyRoof:atlasRoof,rotate,context,crowd,markers,rally,ready,onProgress,onFailure,onSelect,onReady,onInteract,canvasRef,compassRef,language,theme,sun:atlasSun,onShade,onRoof,reducedMotion,chapter,playing,onCut}:FocusProps&LoadingProps&{seek:React.RefObject<RallySeek|null>;halfSpeed:boolean;matchAudio:MatchAudio|null;quietMorning:boolean;movingSun:boolean;shadowCourt?:string|null;onFilmPrepared:()=>void;ready:boolean;compareStands:boolean;closedStudyRoof:boolean;data:ContextData;shot:Shot;light:Light;rotate:boolean;context:boolean;crowd:boolean;markers:boolean;rally:boolean;onSelect:(id:string,court?:string)=>void;onReady:(seats:number)=>void;onInteract:()=>void;compassRef:React.RefObject<HTMLElement|null>;canvasRef:React.RefObject<HTMLCanvasElement|null>;language:Language;theme:Theme;sun:Sun;onShade:(result:ShadeResult|null)=>void;reducedMotion:boolean;onRoof:(status:RoofStatus)=>void}&FilmProps){
   const compactViewport=useThree(s=>s.size.width<800);
   const filmTime=useRef(0),filmTick=useRef<number|null>(null);
   const take=chapter!==null?film[chapter]:undefined;
@@ -465,7 +484,7 @@ function Scene({matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onF
   },-4);
   const night=light==='night'||!!sun&&!sun.aboveHorizon,golden=light==='golden'||!!sun&&sun.aboveHorizon&&sun.elevation<15;
   const selectedVenue=chapter!==null?film[chapter].venue:shot.destination??(shot.view==='ao'?'all':shot.view==='precinct'?'mca':'1573');
-  const inBowl=!!take?.interior||(chapter===null&&shot.section!==undefined);
+  const inBowl=!!take?.interior||(chapter===null&&(shot.section!==undefined||!!shot.match&&isRoofed(selectedVenue)));
   const showPrecinct=(context||!!shot.storm)&&!inBowl;
   const atlasRoofs=useMemo(()=>new RoofMotion(),[]),filmRoofs=useMemo(()=>new RoofMotion(),[]);
   const roofs=take?filmRoofs:atlasRoofs;
@@ -473,7 +492,9 @@ function Scene({matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onF
   const [kiaSettled,setKiaSettled]=useState(false);
   const areas=useMemo(()=>cameraFootprints(data,courts),[data,courts]);
   const atVenue=useMemo(()=>venueCourts(courts,selectedVenue),[courts,selectedVenue]);
-  const featured=atVenue.find(c=>c.key===shot.court)??(atVenue.length===1?atVenue[0]:undefined);
+  const featured=atVenue.find(c=>c.key===shot.court)??(atVenue.length===1||shot.match?atVenue[0]:undefined);
+  const faces=useMemo(()=>[new T.Vector3(),new T.Vector3()],[featured]);
+  const courtside=!!shot.match&&!take;
   const flash=useMemo(()=>new T.Vector4(0,0,0,-1),[]);
   const aspect=useThree(s=>s.size.width/Math.max(1,s.size.height));
   const sites=useMemo(()=>stormSites(courts),[courts]);
@@ -485,6 +506,16 @@ function Scene({matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onF
   const away=featured&&featured.venue!=='1573'?featured:undefined;
   const audibleCourts=useMemo(()=>courts.filter(c=>venueVisible(c.venue,selectedVenue,showPrecinct)),[courts,selectedVenue,showPrecinct]);
   const time=useRef(-.16),previous=useRef<number|null>(null);
+  const invalidate=useThree(s=>s.invalidate);
+  useLayoutEffect(()=>{
+    if(!featured||!shot.match||take||rally)return;
+    const side=shot.match==='near'?0:shot.match==='far'?1:undefined;
+    seek.current=step=>{
+      time.current=step==='hit'?nextImpact(time.current+featured.phase,featured.key,side)-featured.phase:time.current+step*.02;
+      invalidate();
+    };
+    return()=>{seek.current=null;};
+  },[featured,shot.match,take,rally,seek,invalidate]);
   useEffect(()=>{
     const reset=()=>{previous.current=null;};reset();
     document.addEventListener('visibilitychange',reset);
@@ -493,13 +524,13 @@ function Scene({matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onF
   useFrame(()=>{
     if(!rally||document.hidden)return;
     const now=performance.now();
-    if(previous.current!==null)time.current+=(now-previous.current)/1000;
+    if(previous.current!==null)time.current+=(now-previous.current)/(halfSpeed&&!take&&shot.match?2000:1000);
     previous.current=now;
   },-3);
   // The grounds camera can cross several venue focus boundaries in one drag.
   // Its sunlight covers Melbourne Park in world coordinates throughout the orbit.
   const groundsShadow=!take&&(shot.home||shot.view==='ao'||shot.view==='precinct');
-  const shadowExtent=groundsShadow?860:105;
+  const shadowExtent=groundsShadow?860:courtside?42:105;
   const lightingCourt=groundsShadow?undefined:shadowCourt;
   const lightTarget=useMemo(()=>{
     const target=new T.Object3D();
@@ -570,11 +601,12 @@ function Scene({matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onF
     {ink ? <SceneEffects/> : <Sky key={sun?'solar-sky':atmosphere?'evening-sky':dusk?'dusk-sky':'sky'} axis={atmosphere?skyAxis:undefined} look={look} elevation={sun?.elevation} dusk={dusk} horizon={bg} zenith={rain?(stormNight?'#030712':'#283847'):night?'#101c38':golden?'#8daabd':'#70abd7'}/>}
     {atmosphere&&<SunAtmosphere sun={keyLight} look={look} compact={compactViewport} reducedMotion={reducedMotion}/>}
     <hemisphereLight ref={fill} key={dusk?'dusk-fill':sun?'solar-fill':'fill'} args={[stormNight?'#879ed0':night?'#8299c3':evening?'#b9cdfb':'#e4eff8',night?'#26362e':rain?'#81959b':evening?'#c19b89':'#b1a788',night?.85:rain?1.8:sun?1.0:evening?1.55:golden?1.35:1.75]}/>
-    <directionalLight ref={keyLight} target={lightTarget} key={groundsShadow?'grounds-sun':dusk?'dusk-key':sun?'solar':'mood'} position={sunPosition} color={rain?(stormNight?'#a3c6ff':'#c5dcf2'):evening?'#ffb467':golden?'#ffd4a0':'#fff0d8'} intensity={rain?.4:sun?(sun.aboveHorizon?Math.max(.3,Math.sin(sun.elevation*Math.PI/180)*3.3):0):night?.1:evening?4.3:golden?2.6:2.05} castShadow shadow-intensity={rain?0:1} shadow-autoUpdate={!rain} shadow-mapSize={[shadowSize,shadowSize]} shadow-camera-left={-shadowExtent} shadow-camera-right={shadowExtent} shadow-camera-top={shadowExtent} shadow-camera-bottom={-shadowExtent} shadow-camera-far={groundsShadow?2000:700} shadow-normalBias={.04} shadow-bias={-.00005}/>
+    <directionalLight ref={keyLight} target={lightTarget} key={groundsShadow?'grounds-sun':dusk?'dusk-key':sun?'solar':'mood'} position={sunPosition} color={rain?(stormNight?'#a3c6ff':'#c5dcf2'):evening?'#ffb467':golden?'#ffd4a0':'#fff0d8'} intensity={rain?.4:sun?(sun.aboveHorizon?Math.max(.3,Math.sin(sun.elevation*Math.PI/180)*3.3):0):night?.1:evening?4.3:golden?2.6:2.05} castShadow shadow-intensity={rain?0:1} shadow-autoUpdate={!rain} shadow-mapSize={[shadowSize,shadowSize]} shadow-camera-left={-shadowExtent} shadow-camera-right={shadowExtent} shadow-camera-top={shadowExtent} shadow-camera-bottom={-shadowExtent} shadow-camera-far={groundsShadow?2000:700} shadow-normalBias={courtside?.012:.04} shadow-bias={courtside?-.000016:-.00005}/>
     {!quietMorning&&night&&selectedVenue==='1573'&&shot.view==='seat'&&<><pointLight position={[lightTarget.position.x-18,18,lightTarget.position.z]} intensity={shot.destination&&shot.destination!=='1573'?560:1600} distance={85} decay={2} color="#e7f2ff"/><pointLight position={[lightTarget.position.x+18,18,lightTarget.position.z]} intensity={shot.destination&&shot.destination!=='1573'?560:1600} distance={85} decay={2} color="#fff0d6"/><pointLight position={[lightTarget.position.x,17,lightTarget.position.z-22]} intensity={shot.destination&&shot.destination!=='1573'?385:1100} distance={65} decay={2}/><pointLight position={[lightTarget.position.x,17,lightTarget.position.z+22]} intensity={shot.destination&&shot.destination!=='1573'?385:1100} distance={65} decay={2}/></>}
     {!quietMorning&&featured&&inBowl&&(floodPower>0||closedStudyRoof)&&<spotLight target={lightTarget} position={[featured.x+12,14,featured.z+8]} angle={1.06} penumbra={.56} color="#f4f5ec" intensity={1700*(closedStudyRoof?1:floodPower)} distance={75} decay={2} castShadow shadow-mapSize={[1024,1024]} shadow-normalBias={.025}/>}
     <World {...{track,selectedVenue,data,light,crowd,quietMorning,closedStudyRoof,onReady,onProgress,onFailure,sun,onShade,roofs,reducedMotion,onRoof}} panorama={!!shot.home||(!shot.destination&&(shot.view==='ao'||shot.view==='precinct'))||chapter!==null} crowdMoving={!reducedMotion&&(chapter===null||playing)} compareStands={compareStands&&selectedVenue==='1573'} context={showPrecinct}/>
     <CourtFloodlights flash={flash} storm={rain&&!ink&&!take} dusk={dusk} data={data} night={rain&&!ink&&!take ? .24 : floodPower} covered={!quietMorning&&(!!dusk||rain||closedStudyRoof)} venue={selectedVenue} surroundings={showPrecinct}/>
+    {courtside&&featured&&!quietMorning&&<pointLight position={[featured.x,4.2+featured.y,featured.z]} intensity={38} distance={27} color="#fff3e1" decay={1.55}/>}
     <primitive object={lightTarget}/>
     {(take||(ready&&venueVisible('kia',selectedVenue,showPrecinct)))&&<PrecinctAssets visible={venueVisible('kia',selectedVenue,showPrecinct)} onSettled={setKiaSettled}/>}
     {ready&&take&&kiaSettled&&<Suspense fallback={null}><PrepareFilm onPrepared={onFilmPrepared}/></Suspense>}
@@ -586,14 +618,14 @@ function Scene({matchAudio,quietMorning,movingSun,shadowCourt,onFilmPrepared,onF
         <button className={styles.venuePin} onClick={()=>onSelect(c.venue,c.key)}>{name}</button>
       </Html>;
     })}
-    {ready&&!quietMorning&&venueVisible('1573',selectedVenue,showPrecinct)&&<Suspense fallback={null}><TennisRally active={rally} time={time} court="1573"/></Suspense>}
-    {ready&&!quietMorning&&!take&&away&&<group position={[away.x,away.y,away.z]} rotation={[0,away.rotation,0]}><Suspense fallback={null}><TennisRally active={rally} time={time} phase={away.phase} court={away.key}/></Suspense></group>}
+    {ready&&!quietMorning&&venueVisible('1573',selectedVenue,showPrecinct)&&<Suspense fallback={null}><TennisRally active={rally} time={time} court="1573" faces={featured?.key==='1573'?faces:undefined}/></Suspense>}
+    {ready&&!quietMorning&&!take&&away&&<group position={[away.x,away.y,away.z]} rotation={[0,away.rotation,0]}><Suspense fallback={null}><TennisRally active={rally} time={time} phase={away.phase} court={away.key} faces={faces}/></Suspense></group>}
     {ready&&!quietMorning&&(take||!inBowl)&&<Suspense fallback={null}><PrecinctRallies data={data} time={time} surroundings={showPrecinct} selectedVenue={selectedVenue} excludeCourt={take?undefined:away?.id}/></Suspense>}
     {ready&&rally&&matchAudio&&audibleCourts.length>0&&<Suspense fallback={null}>
       <CourtSounds audio={matchAudio} time={time} courts={audibleCourts}
         focus={take?take.venue:shadowCourt===undefined?featured?.key:shadowCourt}/>
     </Suspense>}
-    <Rig storm={storm} context={showPrecinct} {...{data,areas,selectedVenue,onFocus,shot,rotate,rain,language,onInteract,canvasRef,compassRef,featured,chapter,playing,onCut,filmTime}}/>
+    <Rig time={time} faces={faces} ready={ready} reducedMotion={reducedMotion} storm={storm} context={showPrecinct} {...{data,areas,selectedVenue,onFocus,shot,rotate,rain,language,onInteract,canvasRef,compassRef,featured,chapter,playing,onCut,filmTime}}/>
     {rain&&<Rain ink={ink} distant={stormNight} roofs={roofs} reducedMotion={reducedMotion} filmTime={track?.seconds}/>}
     {rain&&<Storm sites={sites} focus={storm.focus} overview={shot.view==='ao'&&showPrecinct&&!take} flash={flash} light={keyLight} fill={fill} audio={matchAudio} active={ready&&(chapter===null||playing)}
       reducedMotion={reducedMotion} ink={ink} night={stormNight}/>}
@@ -611,7 +643,7 @@ export default function ArenaScene({onFailure,reducedMotion,...props}:ArenaScene
   },[onFailure]);
   const animated=props.chapter!==null?props.playing:props.rally||props.rotate||(!reducedMotion&&(props.light==='rain'||props.crowd));
   const rainy=props.chapter===null&&props.light==='rain';
-  return <Canvas ref={connect} frameloop={animated?'always':'demand'} shadows camera={{position:cameras.hero.position,fov:43,near:.1,far:4000}} dpr={props.movingSun?1:[1,rainy?1.25:1.5]}
+  return <Canvas ref={connect} frameloop={animated?'always':'demand'} shadows="percentage" camera={{position:cameras.hero.position,fov:43,near:.1,far:4000}} dpr={props.movingSun?1:[1,rainy?1.25:1.5]}
     gl={{antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'}}
     onCreated={({gl})=>{gl.toneMapping=T.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;}}>
     <Scene {...props} onFailure={onFailure} reducedMotion={reducedMotion}/>

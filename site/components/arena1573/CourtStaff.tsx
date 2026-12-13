@@ -3,6 +3,7 @@ import {useGLTF} from '@react-three/drei';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {courtDirectory} from './courtPlacements';
+import {courtCrewUrl} from './athleteKits';
 import {benchLayout} from './playerBenches';
 import {venueVisible} from './venueVisibility';
 
@@ -86,7 +87,7 @@ function assemble(actors:T.Group,courts:Court[]){
   return {group,dispose(){batches.forEach(m=>m.dispose());chair.dispose();bench.dispose();material.dispose();}};
 }
 export default function CourtStaff({courts,venue,surroundings,staffed}:{courts:Court[];venue:string;surroundings:boolean;staffed:boolean}){
-  const {scene}=useGLTF('/models/tennis/court-crew.glb');
+  const {scene}=useGLTF(courtCrewUrl);
   const visibleCourts=useMemo(()=>surroundings?courts:courts.filter(c=>venueVisible(c.venue,venue,false)),[courts,venue,surroundings]);
   const crew=useMemo(()=>assemble(scene,visibleCourts),[scene,visibleCourts]);
   useEffect(()=>()=>crew.dispose(),[crew]);

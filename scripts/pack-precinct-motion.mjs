@@ -48,7 +48,7 @@ function steps(phase,running){
   return {phase,speed:running?3:0,feet:[0,1].map((side)=>{
     const t=phase*2*Math.PI+side*Math.PI;
     const lateral=running?.17:readyHalfWidth;
-    return {x:side===0?-lateral:lateral,y:.074+(running?.12*Math.max(0,Math.sin(t)):0),z:running?.32*Math.cos(t):side===0?.075:-.075,swing:0,planted:true};
+    return {x:side===0?-lateral:lateral,y:.074+(running?.12*Math.max(0,Math.sin(t)):0),z:running?.32*Math.cos(t):side===0?.075:-.075,pitch:0,yaw:0,swing:0,planted:true};
   })};
 }
 for(const kind of strokeOrder)for(let i=0;i<samplesPerStroke;i++){

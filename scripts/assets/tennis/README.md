@@ -6,6 +6,8 @@ The [male tennis player](https://studio.tripo3d.ai/3d-model/a-male-mannequin-dre
 
 ## Export an edited sculpt
 
+Keep the `Blink` shape on each portrait and the left hand's `Grip` shape on both garment cuts. The palm centres sit 94 mm apart along the handle. The renderer uses these shapes for close views. The distant players use a shared texture of bone transforms. After packing the three runtime assets, update the eight-character SHA-256 prefixes in `site/components/arena1573/athleteKits.ts` before running the checks.
+
 From the repository root, with Blender available on PATH, run these commands. The exporter returns the portraits to their matching bind origins and writes an intermediate GLB under `.astro`.
 
 ```sh
@@ -14,6 +16,7 @@ node scripts/pack-rally-athlete.mjs /path/to/Tennis-Agent/frontend
 node scripts/pack-court-crew.mjs
 node scripts/pack-precinct-motion.mjs
 node scripts/check-rally-athlete.mjs
+node scripts/check-rally-closeups.mjs
 node scripts/check-precinct-rallies.mjs
 ```
 

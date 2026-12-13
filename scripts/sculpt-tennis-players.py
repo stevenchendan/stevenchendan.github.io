@@ -150,10 +150,10 @@ def centre(points): return sum(points,Vector((0,0,0)))/len(points)
 
 def portrait_shape(near,style=''):
     v=[p.copy() for p in verts]
-    mix={'crop':.62,'tie':.43}.get(style,.87 if near else .17)
+    mix={'crop':.80,'tie':.36}.get(style,.90 if near else .27)
     women=style in ('crop','tie')
     shape_a,shape_b=face_shapes['female' if women else 'male']
-    for morph,amount in [(shape_a,mix),(shape_b,1-mix),(athletic,0 if women else .65 if near else .84)]:
+    for morph,amount in [(shape_a,mix),(shape_b,1-mix),(athletic,0 if women else .35 if near else .46)]:
         for i,d in morph: v[i] += d*amount
     ids=lambda g:set(k for face in groups[g] for k in face)
     eye=centre([v[i] for i in ids('joint-l-eye')]); top=max(v[i].y for i in ids('body'))
@@ -186,10 +186,17 @@ def portrait(near, canonical,style):
     points=[]
     for i in selected:
         t=0 if i in boundary else max(0,min(1,(verts[i].y-6.22)/.30))
-        points.append(canonical[i].lerp(fitted[i],t*t*(3-2*t)))
+        p=canonical[i].lerp(fitted[i],t*t*(3-2*t))
+        # Sculpt the cheek planes and take some fullness out of the lower
+        # face. Fade at the common ring so every jaw fits the same neck.
+        plane=math.exp(-((p.z-1.632)/.021)**2)*min(1,abs(p.x)/.042)
+        jaw=math.exp(-((p.z-1.568)/.042)**2)
+        p.x*=1+t*(.028*plane-jaw*(.060 if style in ('crop','tie') else .022))
+        p.y-=.0025*plane*t
+        points.append(p)
     faces=[tuple(ix[i] for i in f) for f in polys]
     pigments=[]
-    for i in selected:
+    for i,p in zip(selected,points):
         x,y,z=verts[i]; x=abs(x)
         blush=math.exp(-((x-.51)/.28)**2-((y-6.97)/.24)**2)*max(0,min(1,(z-.6)*2))
         mouth=math.exp(-(x/.245)**4-((y-6.53)/.063)**4)*max(0,min(1,(z-1.35)*10))
@@ -200,38 +207,62 @@ def portrait(near, canonical,style):
         if style in ('crop','tie'):
             flat=base_skin.lerp(cheek,blush*.32).lerp(lips,mouth*.78)
             detail=Vector(tuple(flat[k]*max(.62,min(1.45,(sample[k]/ref)**.38)) for k,ref in enumerate((.55,.285,.19))))
-        pigments.append(flat.lerp(detail,max(0,min(.87,(y-6.24)*3))))
+        pigment=flat.lerp(detail,max(0,min(.92,(y-6.24)*3)))
+        # Pigment follows the fitted landmarks. Small areas of lid, alar and
+        # lip contrast must survive the simplified mesh and stadium lighting.
+        eye=eyes[1 if p.x>0 else -1]
+        dx,dz=p.x-eye.x,p.z-eye.z
+        socket=math.exp(-(dx/.023)**2-((dz-.004)/.013)**2)
+        lid=math.exp(-(dx/.017)**4-((dz-.004+.003*(dx/.017)**2)/.003)**2)
+        blush=math.exp(-((abs(p.x)-.047)/.025)**2-((p.z-1.632)/.016)**2)
+        face=max(0,min(1,(-p.y-.055)/.024))
+        pigment*=1-face*(.19*socket+.40*lid)
+        pigment.x*=1+.09*blush*face
+        pigment.y*=1-.08*blush*face
+        if style=='cap':
+            beard=max(0,min(1,(1.614-p.z+.018*abs(p.x)/.065)/.030))
+            pigment=pigment.lerp(colour('483533'),.45*beard*face*(1-mouth))
+        taper=max(0,min(1,(y-6.22)*5))
+        pigments.append(base_skin.lerp(pigment,taper))
     art.surface(points,faces,pigments)
     bvh=BVHTree.FromPolygons(points,faces,all_triangles=False)
     def skin_at(x,z):
         p=bvh.ray_cast(Vector((x,-.32,z)),Vector((0,1,0)))[0]
         return p if p else Vector((x,-.091,z))
+    eyeballs=[]
     for side in [-1,1]:
         e=eyes[side]
         radius=scale*.143
         # Iris and sclera share a convex surface, so lids can occlude the eye.
-        arows=[0,.09,.16,.235,.285,.36,.405,.435,.53,.69,.93,1.19,1.51,1.90,2.40,3.12]
+        arows=[0,.13,.145,.235,.285,.355,.365,.410,.425,.56,.76,.93,1.19,1.51,1.90,2.40,3.12]
         cols=36
-        iris=colour('634b34' if near else '36291e');rim=colour('32291f');white=colour('d6cbc1')
+        iris=colour(dict(cap='637468',band='72452c',crop='775738',tie='5e3928')[style])
+        rim=colour('302821');white=colour('d3c3b9')
+        # Aim just below the orbital centre so the iris sits beneath the lid.
+        tilt={'cap':.045,'band':.127,'crop':.083,'tie':.075}[style]
         eyedots=[];eye_col=[]
         for row,a in enumerate(arows):
             for j in range(cols):
                 t=j*TAU/cols
-                eyedots.append(e+Vector((radius*math.sin(a)*math.cos(t),-radius*math.cos(a),radius*math.sin(a)*math.sin(t))))
-                shade=colour('1e1916') if a<.16 else iris*(.83+.17*math.sin(11*t+row)) if a<=.405 else rim if a<.435 else white
-                eye_col.append(shade)
+                p=Vector((radius*math.sin(a)*math.cos(t),-radius*math.cos(a),radius*math.sin(a)*math.sin(t)))
+                p.y,p.z=p.y*math.cos(tilt)-p.z*math.sin(tilt),p.z*math.cos(tilt)+p.y*math.sin(tilt)
+                eyedots.append(e+p)
+                shade=colour('120f0e') if a<.145 else iris*(.91+.23*math.sin(11*t+row*.2)) if a<=.355 else rim if a<.425 else white
+                eye_col.append(shade*(.82-.40*max(-.30,min(1,p.z/.006))))
+        start=len(art.positions)
         art.grid(len(arows),cols,lambda i,j:eyedots[i*cols+j],eye_col)
-        art.ellipsoid(e+Vector((-.0025,-radius*.975,.0027)),(.00125,.00045,.00085),'f1f4ed',8,5)
+        art.ellipsoid(e+Vector((-.0021,-radius*.991,.0012)),(.0011,.0005,.0009),'f1f4ed',8,5)
+        eyeballs.extend(range(start,len(art.positions)))
         # Brows follow the individual brow ridge, formed from tapered hair ribbons.
         eye_x=abs(e.x)
         for layer in range(3):
             brow=[];radii=[]
             for j in range(13):
-                t=j/12;x=side*(eye_x-.019+.047*t)
-                z=e.z+.014+.006*math.sin(t*math.pi)-.003*t+layer*.0009
+                t=j/12;x=side*(eye_x-.021+.050*t)
+                z=e.z+.011+.006*math.sin(t*math.pi*.83)-.003*t**4+layer*.0011+side*.0006
                 p=skin_at(x,z);p.y-=.00075;brow.append(p)
-                radii.append(.00045+.00135*math.sin(math.pi*t)**.5)
-            art.tube(brow,radii,'49382d' if near else '302720',4)
+                radii.append(.00018+.0017*(1-t**2)*math.sin(math.pi*t)**.30)
+            art.tube(brow,radii,'543d2e' if near else '392a21',5)
     # A ray-fit hairline and cap follow each individual skull and ears.
     centre_y=.008; crown=max(p.z for p in points)
     def scalp(t,z,offset):
@@ -240,15 +271,21 @@ def portrait(near, canonical,style):
         if p is None:
             ht=max(0,1-((z-(crown-.11))/.112)**2)**.5
             p=Vector((.088*ht*d.x,centre_y+.112*ht*d.y,z))
+        # A radial cast can hit the outer ear. Cap its radius along a smooth
+        # skull envelope without cutting gaps in the hair or visor.
+        if abs(d.x)>.76 and z<1.702:
+            width=.091+.013*max(0,min(1,(z-1.682)/.02))
+            if abs(p.x)>width:p=Vector((0,centre_y,z))+d*(width/abs(d.x))
         return p+d*offset
     def hairline(t):
         f=(1+math.cos(t))/2
         temple=.012*math.exp(-((abs(math.atan2(math.sin(t),math.cos(t)))-1.07)/.25)**2)
         edge=.0026*math.sin(17*t+.8)*f+.002*math.sin(9*t)
-        return 1.609+.106*f**1.65+.011*math.cos(2*t)*f+temple+edge
+        ear=.024*math.exp(-((abs(math.atan2(math.sin(t),math.cos(t)))-1.63)/.30)**2)
+        return 1.609+.106*f**1.65+.011*math.cos(2*t)*f+temple+edge+ear
     def hairpoint(i,j):
         t=TAU*j/64;f=i/12;z=hairline(t)+(crown-hairline(t)-.001)*math.sin(f*math.pi/2)
-        p=scalp(t,z,.003 if near else .006+.0015*math.sin(19*t+2*f));p.z+=.002 if near else .005+f*.004
+        p=scalp(t,z,.004 if near else .006+.001*math.sin(19*t+2*f));p.z+=.002 if near else .005+f*.004
         return p
     hair={'cap':'3a302a','band':'2a2521','crop':'644331','tie':'292726'}[style]
     art.grid(13,64,hairpoint,hair)
@@ -261,10 +298,10 @@ def portrait(near, canonical,style):
         shades=['604332','704e36','806046','6c4c35'] if cropped else ['34302e','39322f','423b36','302b29']
         for k in range(count):
             t=TAU*(k+rng.uniform(-.23,.23))/count
-            width=rng.uniform(.07,.13)
+            width=rng.uniform(.10,.17)
             drift=rng.uniform(.40,.95) if cropped else math.sin(t)*rng.uniform(.52,.95)
             length=rng.uniform(.76,.99)
-            lift=rng.uniform(.007,.019) if cropped else rng.uniform(.004,.010)
+            lift=rng.uniform(.004,.013) if cropped else rng.uniform(.002,.007)
             shade=colour(rng.choice(shades))
             rows,cols=11,5
             def lock(i,j):
@@ -272,7 +309,7 @@ def portrait(near, canonical,style):
                 a=t+drift*f+u*width*(.12+.88*math.sin(math.pi*f)**.55)
                 z0=hairline(a)
                 z=z0+(crown-z0-.001)*math.sin(length*f*math.pi/2)
-                ridge=math.sin(math.pi*f)**.7*(1-u*u)
+                ridge=math.sin(math.pi*f)**.7*(1-u*u)*(.82+.18*math.sin(k+12*f))
                 p=scalp(a,z,.004+lift*ridge)
                 p.z+=.004+lift*f*(1.3 if cropped else .8)+ridge*.005
                 if cropped:p.x+=.017*f*f
@@ -289,7 +326,7 @@ def portrait(near, canonical,style):
                 art.tube(coil,.0021,'473d36',5)
     elif near:
         def cap(t,h):
-            bottom=1.695+.010*math.cos(t);a=h*math.pi/2
+            bottom=1.689+.010*math.cos(t);a=h*math.pi/2
             z=bottom+(crown-bottom-.0004)*math.sin(a)
             p=scalp(t,z,.006+(.006*math.cos(a)));p.z+=.003+.008*math.sin(a)
             return p
@@ -325,9 +362,16 @@ def portrait(near, canonical,style):
         rows,cols=5,25
         def brim(i,j):
             u=2*j/(cols-1)-1;f=i/(rows-1)
-            y0=-.079+.049*u*u
-            return Vector((u*(.092+.007*f),y0-f*(.088*(1-u*u)**.72+.009),1.708-.016*u*u-.019*f*f))
-        art.grid(rows,cols,brim,'f2f1e9' if style=='tie' else '277b9a',False)
+            y0=-.067+.047*u*u
+            return Vector((u*(.094+.006*f),y0-f*(.103*(1-u*u)**.72+.009),1.709-.016*u*u-.016*f*f))
+        cloth='f2f1e9' if style=='tie' else '277b9a'
+        art.grid(rows,cols,brim,cloth,False)
+        def binding(i,j):
+            u=2*j/(cols-1)-1
+            if not i:return brim(1,j)
+            t=1.24*math.asin(u)/1.57
+            return scalp(t,1.715-.015*u*u,.013)
+        art.grid(2,cols,binding,cloth,False)
         art.grid(rows,cols,lambda i,j:brim(rows-1-i,j)-Vector((0,0,.0034)),'5a6962',False)
         for row in (.77,.90):
             line=[brim(rows-1,j)*row+brim(0,j)*(1-row)+Vector((0,0,.00065)) for j in range(cols)]
@@ -336,22 +380,40 @@ def portrait(near, canonical,style):
         for j in (0,cols-1):art.tube([brim(i,j) for i in range(rows)],.0015,'d4dbd3',4)
     elif style=='band':
         rng=random.Random(1753)
-        # Short coiled hair gives the rear player a separate crown and profile.
-        for row,count in enumerate([43,42,40,37,33,29,24,18,11,5]):
-            for j in range(count):
-                t=TAU*(j+.5*(row%2)+rng.uniform(-.12,.12))/count
-                bottom=1.698+.012*math.cos(t);f=(row+.52)/10.2
-                z=bottom+(crown-bottom)*math.sin(f*math.pi/2)
-                p=scalp(t,z,.003);p.z+=.003+.004*f
-                size=.009+rng.random()*.0022
-                p.z+=rng.uniform(-.002,.003)*f
-                art.ellipsoid(p,(size*(.88+.2*rng.random()),size*.87,size*(.73+.24*f)),rng.choice(['312820','48362a','544033','372b23']),7,5)
+        # A continuous textured crop. Break up the silhouette with short
+        # overlapping curls, scattered in area instead of horizontal rings.
+        for k in range(280):
+            t=k*2.39996+rng.uniform(-.09,.09)
+            bottom=1.698+.012*math.cos(t)
+            f=(k+rng.random())/281
+            z=bottom+(crown-bottom-.001)*f
+            p=scalp(t,z,.007);p.z+=.004+.006*f
+            axis=Vector((math.sin(t),-math.cos(t),f*2.2)).normalized()
+            u=axis.orthogonal().normalized();v=axis.cross(u)
+            r=rng.uniform(.004,.008)
+            curl=[p+r*(math.sin(a)*u+math.cos(a)*v)+axis*(.004*math.sin(a*.6)) for a in [i*.78 for i in range(8)]]
+            art.tube(curl,[.001,.003,.004,.0045,.004,.0035,.002,.001],rng.choice(['302720','433026','382a21','251f1d']),5)
         def band(i,j):
             t=j*TAU/64;z=1.684+.012*math.cos(t)+i*.008
             p=scalp(t,z,.0105);return p
         art.grid(3,64,band,'e3e3d8')
         for row in (0,2):art.tube([band(row,i%64) for i in range(65)],.0008,'777c70',4)
-    return art.object({'cap':'CapPlayer','band':'BandPlayer','crop':'CropPlayer','tie':'TiePlayer'}[style])
+    obj=art.object({'cap':'CapPlayer','band':'BandPlayer','crop':'CropPlayer','tie':'TiePlayer'}[style])
+    # Bring both lid margins over the globe. Only the face shell participates,
+    # keeping eyebrows, visor and the highlight separate from the lid motion.
+    obj.shape_key_add(name='Basis')
+    blink=obj.shape_key_add(name='Blink')
+    blink.value=0
+    for i,p in enumerate(points):
+        e=eyes[1 if p.x>0 else -1]
+        x,y,z=p-e
+        if y>-.003 or abs(x)>.021 or abs(z)>.017:continue
+        w=max(0,min(1,(.021-abs(x))/.009))*max(0,min(1,(.017-abs(z))/.010))
+        lid=blink.data[i].co
+        lid.z+=w*(-.0015-z)
+        lid.y-=w*.002
+    for i in eyeballs:blink.data[i].co.y+=.007
+    return obj
 
 # A hard-court shoe with a flared lateral outsole, an asymmetrical forefoot,
 # eyelet stays, crossed flat laces and a padded Achilles notch.
@@ -416,6 +478,16 @@ def hand(right):
         for i in range(3):
             a,b=digit[i:i+2];u,w=goal[i:i+2];axis=b-a
             links.append((a,axis,u,w-u,axis.rotation_difference(w-u)))
+    def wrapped(p):
+        # Blend the fitted finger chains into the undisturbed wrist.
+        dst=Vector();total=0
+        for a,axis,u,bone,rotation in links:
+            t=max(0,min(1,(p-a).dot(axis)/axis.length_squared))
+            delta=p-a-axis*t
+            coeff=1/(delta.length_squared+.000006)**2.7
+            dst+=(u+bone*t+rotation@delta)*coeff;total+=coeff
+        k=max(0,min(1,(p.y-.015)/.056));k=k*k*(3-2*k)
+        return p.lerp(dst/total,k)
     points=[];faces=[];remap={}
     polys=[f for f in groups['body'] if all(verts[i].x>3.60 and verts[i].y<3.3 and local(verts[i]).y>-.033 for i in f)]
     for face in polys:
@@ -424,16 +496,7 @@ def hand(right):
             if index not in remap:
                 p=local(verts[index]);out=p.copy()
                 if right:
-                    # Skin the captured hand to the fitted finger chains. The
-                    # palm gradually joins the knuckles from the undisturbed wrist.
-                    dst=Vector();total=0
-                    for a,axis,u,bone,rotation in links:
-                        t=max(0,min(1,(p-a).dot(axis)/axis.length_squared))
-                        delta=p-a-axis*t
-                        coeff=1/(delta.length_squared+.000006)**2.7
-                        dst+=(u+bone*t+rotation@delta)*coeff;total+=coeff
-                    k=max(0,min(1,(p.y-.015)/.056));k=k*k*(3-2*k)
-                    out=p.lerp(dst/total,k)
+                    out=wrapped(p)
                 else:
                     out.x*=-1;out.z+=.010*max(0,(p.y-.080)/.080)**2
                 remap[index]=len(points);points.append(Vector((out.x,-out.z,out.y)))
@@ -446,18 +509,31 @@ def hand(right):
     bm=bmesh.new();bm.from_mesh(obj.data)
     bmesh.ops.bisect_plane(bm,geom=list(bm.verts)+list(bm.edges)+list(bm.faces),dist=1e-7,
                            plane_co=(0,0,0),plane_no=(0,0,1),clear_inner=True)
-    bm.to_mesh(obj.data);bm.free();obj.data.update();return obj
+    bm.to_mesh(obj.data);bm.free();obj.data.update()
+    if not right:
+        # The support hand opens for the toss and closes around the same
+        # overgrip on a two-handed backhand. Keep the socket fixed in both.
+        obj.shape_key_add(name='Basis')
+        closed=obj.shape_key_add(name='Grip')
+        closed.value=0
+        for v in closed.data:
+            x,y,z=v.co
+            p=wrapped(Vector((-x,z,-y-.010*max(0,(z-.080)/.080)**2)))
+            v.co=(-p.x,-p.z,p.y)
+    return obj
 
 hands=[hand(True),hand(False)]
 canonical=portrait_shape(True)[0]
 portraits=[portrait(style in ('cap','crop'),canonical,style) for style in ('cap','band','crop','tie')]
 # Fit the skull depth and eye line to the captured armature.
 for obj in [*portraits,bpy.data.objects['NeckSkin']]:
-    for vertex in obj.data.vertices:
+    groups_to_fit=[obj.data.vertices]
+    if obj.data.shape_keys:groups_to_fit.extend(k.data for k in obj.data.shape_keys.key_blocks)
+    for vertex in (v for group in groups_to_fit for v in group):
         p=vertex.co
-        p.x*=.93
-        p.y=(p.y+.064)*.83-.075
-        p.z=1.652+(p.z-1.663)*.90
+        p.x*=.855
+        p.y=(p.y+.064)*.79-.069
+        p.z=1.647+(p.z-1.663)*.85
     obj.data.update()
 shoes=[shoe(1),shoe(-1)]
 output.parent.mkdir(parents=True,exist_ok=True)

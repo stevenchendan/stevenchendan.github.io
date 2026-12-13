@@ -7,8 +7,8 @@ import {loadModule,loadAthlete} from './rally-fixture.mjs';
 const {rallyCourts,courtDirectory,venueCourts}=loadModule('courtPlacements');
 const {strokes,RALLY_SECONDS}=loadModule('rallyMotion');
 const {makePrecinctPlayers,readPoseAtlas,poseRow}=loadModule('precinctPlayers');
-const {matchPair,wearsDress,athleteModelUrl,athleteMotionUrl}=loadModule('athleteKits');
-for(const path of [athleteModelUrl,athleteMotionUrl]){
+const {matchPair,wearsDress,athleteModelUrl,athleteMotionUrl,courtCrewUrl}=loadModule('athleteKits');
+for(const path of [athleteModelUrl,athleteMotionUrl,courtCrewUrl]){
   const [file,version]=path.split('?v=');
   const bytes=fs.readFileSync(new URL('../public'+file,import.meta.url));
   assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0,8),version,'Refresh the asset revision for '+file);

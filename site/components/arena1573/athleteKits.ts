@@ -1,8 +1,9 @@
 import {Color} from 'three';
 
 // The baked motion contains indices into this exact body mesh.
-export const athleteModelUrl='/models/tennis/rally-athlete.glb?v=0c189b32';
-export const athleteMotionUrl='/models/tennis/precinct-motion.bin?v=79fe5cf7';
+export const athleteModelUrl='/models/tennis/rally-athlete.glb?v=29a8d663';
+export const athleteMotionUrl='/models/tennis/precinct-motion.bin?v=93fa604f';
+export const courtCrewUrl='/models/tennis/court-crew.glb?v=a08412ca';
 
 // Unbranded kits remain consistent between precinct, courtside and close-up.
 const combinations=[
@@ -28,8 +29,9 @@ export function matchPair(court?:string){
   const shirts=courtKit(court);
   let seed=0;
   for(const ch of court??'')seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
-  const first=!court||court==='1573'?0:seed%4;
-  const second=!court||court==='1573'?1:(first+1+Math.floor(seed/4)%3)%4;
+  // Pair the two men's or the two women's portraits for a singles match.
+  const first=!court||court==='1573'?0:court==='rla'?0:court==='mca'?3:seed%4;
+  const second=first^1;
   return [first,second].map((portrait,i)=>({
     portrait,shirt:shirts[i],
     shorts:wearsDress(portrait)?(i===0?'#2864a0':'#354765'):

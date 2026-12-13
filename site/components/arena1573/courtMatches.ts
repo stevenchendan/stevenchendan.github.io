@@ -1,5 +1,5 @@
 import {compileRally,rallyFrame,RALLY_SECONDS,type ShotSpec} from './rallyMotion';
-import type {StrokeKind} from './strokeContacts';
+import {serveBall,type StrokeKind} from './strokeContacts';
 
 export const tossTime=1.43;
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
@@ -25,7 +25,6 @@ function seeded(key:string){
 function buildMatch(key:string){
   const random=seeded(key),first=Math.floor(random()*patterns.length);
   const clay=key.startsWith('clay-');
-  let total=0;
   const points=Array.from({length:4},(_,index)=>{
     const lanes=patterns[(first+index*(index%2?1:2))%patterns.length];
     const sign=index%2?-1:1,flip=index>=2,tempo=(clay?1.13:1)+random()*.12;
@@ -46,8 +45,7 @@ function buildMatch(key:string){
     const rally=compileRally(specs),winner=rally.strokes[last];
     const liveEnd=winner.at+winner.flight;
     const reset=2.9+random()*1.3;
-    const at=total;total+=tossTime+liveEnd+reset;
-    return {rally,winner,liveEnd,reset,at,flip,last};
+    return {rally,winner,liveEnd,reset,at:0,flip,last};
   });
   function oriented(p:typeof points[number],t:number){
     const f=p.rally.frame(Math.max(0,Math.min(t,p.liveEnd-.000001)));
@@ -64,11 +62,10 @@ function buildMatch(key:string){
     if(t<0){
       f.players[0].relativeTime=t;
       f.players[1].relativeTime=3;
-      // Release and catch height share the server's actual contact frame.
-      const end=p.rally.strokes[0].contact,dt=Math.min(.78,-t);
+      f.players[1].split=Math.sin(Math.PI*clamp((t+.14)/.24));
       const start=f.players[0],c=Math.cos(start.yaw),s=Math.sin(start.yaw);
-      const u=clamp(1+t/.78),height=end[1]+2.35*dt-4.905*dt*dt;
-      f.ball=[end[0]-.37*(1-u)*c,height,end[2]+.37*(1-u)*s];
+      const [x,y,z]=serveBall(t);
+      f.ball=[start.x+x*c+z*s,y,start.z-x*s+z*c];
     }
     if(p.flip){
       f.ball[0]*=-1;f.ball[2]*=-1;f.players.reverse();
@@ -76,6 +73,17 @@ function buildMatch(key:string){
     }
     return f;
   }
+  // Give a player who finished at the net enough time to jog back to serve.
+  let total=0;
+  points.forEach((p,i)=>{
+    const end=oriented(p,p.liveEnd),next=oriented(points[(i+1)%points.length],-tossTime);
+    p.at=total;
+    for(const [side,a] of end.players.entries()){
+      const b=next.players[side];
+      p.reset=Math.max(p.reset,1.32+Math.hypot(b.x-a.x,b.z-a.z)/2.45);
+    }
+    total+=tossTime+p.liveEnd+p.reset;
+  });
   function frame(seconds:number){
     const time=((seconds%total)+total)%total;
     let i=points.length-1;while(i&&points[i].at>time)i--;
@@ -83,26 +91,26 @@ function buildMatch(key:string){
     const since=t-p.liveEnd;
     if(since>=0){
       const next=oriented(points[(i+1)%points.length],-tossTime);
-      const u=clamp(since/p.reset),rate=6*u*(1-u)/p.reset;
       f.players.forEach((a,side)=>{
         const b=next.players[side],dx=b.x-a.x,dz=b.z-a.z;
-        let w=ease(u),velocity=rate,yaw=a.yaw+turn(a.yaw,b.yaw)*w;
-        a.turn=0;
-        if(key==='1573'){
-          const distance=Math.hypot(dx,dz),delay=.16+side*.12;
-          const pace=distance>3?2.45:1.65;
-          const duration=Math.min(p.reset-delay-.35,Math.max(.38,distance/pace+.24));
-          const ramp=Math.min(.24,duration/2),area=duration-ramp;
-          const t=Math.max(0,Math.min(duration,since-delay));
-          // Integrate a short acceleration ramp, steady steps and braking.
-          w=t<ramp?t*t/(2*ramp*area):t>duration-ramp?
-            1-(duration-t)**2/(2*ramp*area):(t-ramp/2)/area;
-          velocity=Math.min(t/ramp,1,(duration-t)/ramp)/area;
-          const facing=a.yaw+turn(a.yaw,b.yaw)*ease(t/duration);
-          a.turn=clamp(distance/2)*ease(clamp(t/ramp))*ease(clamp((duration-t)/ramp));
-          yaw=facing+turn(facing,Math.atan2(-dx,-dz))*a.turn;
-        }
+        const distance=Math.hypot(dx,dz),delay=.16+side*.12;
+        const pace=distance>3?2.45:1.65;
+        const duration=Math.min(p.reset-delay-.35,Math.max(.62,distance/pace+.54));
+        const ramp=Math.min(.54,duration/2),area=duration-ramp;
+        const t=Math.max(0,Math.min(duration,since-delay));
+        // Integrate acceleration, steady steps and braking on every court.
+        const w=t<ramp?t*t/(2*ramp*area):t>duration-ramp?
+          1-(duration-t)**2/(2*ramp*area):(t-ramp/2)/area;
+        const velocity=Math.min(t/ramp,1,(duration-t)/ramp)/area;
+        // Pick a turn direction once. Recomputing the shortest arc mid-turn
+        // can flip the body when jogging back from the net.
+        const change=turn(a.yaw,b.yaw),facing=a.yaw+change*ease(t/duration);
+        const heading=turn(a.yaw+change*.5,Math.atan2(-dx,-dz));
+        const pivot=Math.min(.82,duration/2);
+        a.turn=ease(clamp(distance/2.6))*ease(clamp(t/pivot))*ease(clamp((duration-t)/pivot));
+        const yaw=facing+(heading+change*(.5-ease(t/duration)))*a.turn;
         a.vx=dx*velocity;a.vz=dz*velocity;
+        a.travel+=distance*w;
         a.x+=dx*w;a.z+=dz*w;a.yaw=yaw;
         a.relativeTime=3;a.split=0;
       });
@@ -126,6 +134,19 @@ export function courtMatch(key:string){
   let match=matches.get(key);
   if(!match){match=buildMatch(key);matches.set(key,match);}
   return match;
+}
+// Only real swings are seek targets. Preserve the cycle so all other
+// courts and the audio clock advance by the same amount.
+export function nextImpact(seconds:number,key:string,side?:0|1){
+  const match=courtMatch(key),start=Math.floor(seconds/match.duration)*match.duration;
+  for(const cycle of [start,start+match.duration]){
+    for(const p of match.points)for(let i=0;i<=p.last;i++){
+      if(side!==undefined&&((i%2)^Number(p.flip))!==side)continue;
+      const at=cycle+p.at+tossTime+p.rally.strokes[i].at;
+      if(at>seconds+.00001)return at;
+    }
+  }
+  return seconds;
 }
 export function courtFrameAt(seconds:number,key?:string){
   return key?courtMatch(key).frame(seconds):{...rallyFrame(seconds),ballVisible:true};

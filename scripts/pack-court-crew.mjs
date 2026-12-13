@@ -65,9 +65,17 @@ function bake(name,posture,portrait,skin){
     const color=new T.Color('#dce948');
     ball.geometry.setAttribute('color',new T.Float32BufferAttribute(Array.from({length:ball.geometry.attributes.position.count},()=>color.toArray()).flat(),3));copy(ball);
   }
-  const g=mergeVertices(mergeGeometries(parts),1e-5);
-  const [idx]=MeshoptSimplifier.simplify(Uint32Array.from(g.index.array),g.attributes.position.array,3,posture==='seated'?5400:4200,.0025,['Permissive']);
-  g.setIndex(Array.from(idx));const compact=mergeVertices(g.toNonIndexed());compact.computeVertexNormals();compact.computeBoundingBox();
+  // Give the face its own error budget. A whole-body reduction used to
+  // collapse the eye sockets and lips on the standing baseline crew.
+  for(const [i,part] of parts.entries()){
+    if(i>1)continue;
+    const a=part.attributes;
+    const [idx]=MeshoptSimplifier.simplifyWithAttributes(part.index.array,a.position.array,3,
+      a.color.array,3,i===1?[.055,.055,.055]:[.012,.012,.012],null,
+      i===1?3900:posture==='seated'?5100:3900,.018,['Permissive']);
+    part.setIndex(Array.from(idx));
+  }
+  const compact=mergeVertices(mergeGeometries(parts),1e-5);compact.computeVertexNormals();compact.computeBoundingBox();
   const hip=pos('Hips'),scale=posture==='seated'?1:.88;
   const anchor=posture==='seated'?hip.y-.094:compact.boundingBox.min.y;
   compact.translate(-hip.x,-anchor,-hip.z);compact.scale(scale,scale,scale);

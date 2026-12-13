@@ -31,14 +31,19 @@ console.log('Arena apertures and surviving bridge approaches verified.');
 // Exercise the actual assembled venues: nested bowl walls, advertising planes,
 // facade layers and annex masses must all leave their entrances open.
 const {buildContext,disposeModel}=load('model'),{arenaEntries}=load('arenaAccess');
+const {playerEntry}=load('bowlAccess');
 const frame=load('precinctGeometry').courtFrame(data.features.find(f=>f.id==='way/1239949234').points);
 for(const id of ['rla','mca']){
   const root=buildContext(data,id);root.updateMatrixWorld(true);
   const structural=[];
   root.traverse(o=>{if(o instanceof T.Mesh&&!(o instanceof T.InstancedMesh)&&o.name!=='entrance-sign')structural.push(o);});
-  const origin=id==='rla'?new T.Vector3(141.5,1.5,61.8):new T.Vector3(frame.x+12.4,1.5,frame.z-10);
-  const hit=new T.Raycaster(origin,new T.Vector3(id==='rla'?-1:1,0,0)).intersectObjects(structural,false)[0];
-  assert.ok(hit&&hit.distance>10,`${id}: player tunnel must extend through seating, not stop at a painted panel`);
+  const passage=id==='rla'?playerEntry(id,154,72):playerEntry(id,frame.x,frame.z);
+  const into=new T.Vector3(-Math.sin(passage.yaw),0,0);
+  for(const height of [.46,1.72])for(const offset of [-.35,0,.35]){
+    const origin=new T.Vector3(passage.x,height,passage.z+offset).addScaledVector(into,-3.2);
+    const hit=new T.Raycaster(origin,into).intersectObjects(structural,false)[0];
+    assert.ok(hit&&hit.distance>3.2+passage.depth-1.6,`${id} walk blocked at ${height} m, offset ${offset}, depth ${hit?.distance}`);
+  }
   const entry=arenaEntries[id][id==='rla'?1:0],normal=new T.Vector3(Math.sin(entry.yaw),0,Math.cos(entry.yaw));
   const outside=new T.Vector3(entry.x,(entry.base??0)+1.5,entry.z).addScaledVector(normal,2);
   const door=new T.Raycaster(outside,normal.clone().negate()).intersectObjects(structural,false)[0];

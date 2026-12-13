@@ -2,7 +2,7 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Batch } from './architecture';
 import {carveEntries,cutEntry,type ArenaEntry} from './arenaAccess';
-import {insidePassage,passage} from './bowlAccess';
+import {insidePassage,passage,playerEntry} from './bowlAccess';
 import { seatedCrowd } from './seatedCrowd';
 import { sectionDoors, seatSections } from './seating';
 import { rodLaverBanks, rodLaverRow, rodLaverRowPoint, type RodLaverTier } from './rodLaverProfile';
@@ -115,14 +115,29 @@ function seatFurniture(b:Batch,displays:Displays){
   // Player benches and camera wells live beside the sideline, behind the chair.
   for(const s of [-1,1]){
     const z=s*5.0;
-    b.box(-9.1,.24,z,1.48,.43,3.7,'#197ba7');b.box(-9.23,.53,z,.76,.13,3.22,'#ced9da');
-    b.box(-9.59,.82,z,.12,.55,3.22,'#b9cccf');
-    b.box(-10.6,.54,z,1.0,1.02,.74,'#263c47');
-    for(const dz of [-1.25,1.25])b.box(-9.06,.47,z+dz,.86,.2,.13,'#48575d');
+    b.box(-9.1,.16,z,1.48,.13,3.7,'#13608a');
+    for(const dz of [-1.25,0,1.25])b.box(-9.2,.34,z+dz,.55,.27,.075,'#354650');
+    for(const dz of [-1.08,0,1.08]){
+      b.box(-9.23,.53,z+dz,.76,.13,1.06,'#ced9da');
+      b.box(-9.59,.82,z+dz,.12,.55,1.06,'#b9cccf');
+      b.box(-9.59,1.11,z+dz,.14,.045,1.06,'#e8efeb');
+    }
+    b.box(-10.6,.54,z,1.0,.88,.74,'#16456a');
+    b.box(-10.6,1,z,1.05,.06,.79,'#ecf1ec');
+    for(const dz of [-1.62,1.62]){
+      for(const x of [-9.52,-8.96])b.rod([x,.47,z+dz],[x,.76,z+dz],.022,'#48575d');
+      b.box(-9.24,.76,z+dz,.65,.05,.07,'#354650');
+    }
     b.box(10.65,.43,s*9.5,.77,.78,3.2,'#293338');
     b.rod([10.5,.79,s*9.5],[10.1,1.45,s*9.5],.12,'#435056');
     b.box(10.05,1.54,s*9.5,.65,.39,.45,'#212a2d');
-    for(const off of [-1,1])b.box(-11.55,.38,s*11.0+off*.55,.5,.74,.56,'#273a40');
+    // Leave the full walk-out lane free of equipment at the north end.
+    for(const off of [-1,1]){
+      const caseZ=s*13.5+off*.55;
+      b.box(-11.55,.46,caseZ,.5,.73,.56,'#273a40');
+      b.box(-11.55,.84,caseZ,.53,.045,.59,'#667781');
+      b.box(-11.29,.68,caseZ,.025,.045,.19,'#9aadb4');
+    }
   }
   // Tall umpire stand with ladder, standing deck and small overhead hood.
   for(const dz of [-.42,.42]){
@@ -250,7 +265,7 @@ export function rodLaverBowl(b:Batch&{batches:Map<string,T.BufferGeometry[]>},ou
   seatingBank(b,outline,'lower',seats);seatingBank(b,outline,'upper',seats);
   bowlGalleries(b,outline,displays);
   const lower=rodLaverRow('lower',rodLaverBanks.lower.rows),upper=rodLaverRow('upper',0);
-  const passages:ArenaEntry[]=[{name:'Player entry',x:-13.1,z:-10.2,yaw:Math.PI/2,width:3,height:3.05,depth:13}];
+  const passages:ArenaEntry[]=[playerEntry('rla')];
   for(const door of sectionDoors.rla){
     const p=rodLaverRowPoint(upper.w,upper.d,upper.r,door.x,door.z);
     const dx=p.x-T.MathUtils.clamp(p.x,-upper.w+upper.r,upper.w-upper.r);

@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useLayoutEffect,useMemo,useRef,type RefObject} from 'react';
+import {useEffect,useMemo,useRef,type RefObject} from 'react';
 import {useFrame} from '@react-three/fiber';
 import {useGLTF} from '@react-three/drei';
 import * as T from 'three';
@@ -9,23 +9,7 @@ import {BALL_RADIUS} from './rallyMotion';
 import {makeAthlete} from './athleteRig';
 import {athleteModelUrl,matchPair} from './athleteKits';
 
-function SweptPlayer({actor}:{actor:T.Group}){
-  const {scene}=useGLTF('/models/tennis/swept-player.glb?v=3');
-  useLayoutEffect(()=>{
-    const original=actor.getObjectByName('TennisCap')!;
-    const portrait=scene.clone();
-    portrait.name='1573 swept-hair player';
-    portrait.position.copy(original.position);
-    portrait.quaternion.copy(original.quaternion);
-    portrait.scale.copy(original.scale);
-    original.parent!.add(portrait);
-    original.visible=false;
-    return ()=>{portrait.removeFromParent();original.visible=true;};
-  },[actor,scene]);
-  return null;
-}
-
-export default function TennisRally({active,time,phase=0,court}:{active:boolean;time?:RefObject<number>;phase?:number;court?:string}){
+export default function TennisRally({active,time,phase=0,court,faces}:{active:boolean;time?:RefObject<number>;phase?:number;court?:string;faces?:T.Vector3[]}){
   const {scene,animations}=useGLTF(athleteModelUrl);
   const kits=useMemo(()=>matchPair(court),[court]);
   const players=useMemo(()=>kits.map((kit,i)=>{
@@ -41,11 +25,13 @@ export default function TennisRally({active,time,phase=0,court}:{active:boolean;
     if(seconds===cache.sample)return;
     cache.sample=seconds;
     const frame=courtFrameAt(seconds,court);
-    players.forEach((player,i)=>player.pose(frame.players[i]));
+    players.forEach((player,i)=>{
+      player.pose(frame.players[i]);
+      if(faces)player.faceCentre(faces[i]);
+    });
     if(ball.current){ball.current.position.set(...frame.ball);ball.current.visible=frame.ballVisible;}
-  });
+  },-.5);
   return <group>
-    {court==='1573'&&<SweptPlayer actor={players[0].group}/>}
     {players.map((p,i)=><primitive key={i} object={p.group} dispose={null}/>)}
     <mesh ref={ball} castShadow><sphereGeometry args={[BALL_RADIUS,16,12]}/><meshStandardMaterial color="#dbea43" roughness={.88} emissive="#a8b41a" emissiveIntensity={.10}/></mesh>
   </group>;
