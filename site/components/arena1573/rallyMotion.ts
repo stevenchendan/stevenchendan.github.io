@@ -2,6 +2,7 @@ import { STROKE_CONTACT, type StrokeKind } from './strokeContacts';
 
 export const COURT_FLOOR = .095;
 export const BALL_RADIUS = .0335;
+export const slideHipHeight=.70;
 const bounceHeight = .115 + BALL_RADIUS;
 type Point = [number,number,number];
 export type ShotSpec = [x:number,z:number,kind:StrokeKind,flight:number,pace:number];
@@ -22,7 +23,11 @@ const wrap=(n:number,size:number)=>((n%size)+size)%size;
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
 const smooth=(t:number)=>t*t*(3-2*t);
 const clamp=(value:number)=>Math.max(0,Math.min(1,value));
-export function compileRally(exchange:ShotSpec[]){
+export function slideProfile(clay:boolean){return {clay,duration:clay?.48:.32};}
+export type Slide=ReturnType<typeof slideProfile>;
+const runRamp=.4;
+const speedArea=(time:number,brake:number)=>time-(runRamp*time+brake)/2;
+export function compileRally(exchange:ShotSpec[],point?:{last:number;clay:boolean}){
   let cycleSeconds=0;
   const strokes=exchange.map(([x,z,kind,flight,pace],i)=>{
     const [nextX,nextZ]=exchange[(i+1)%exchange.length];
@@ -31,7 +36,7 @@ export function compileRally(exchange:ShotSpec[]){
     const at=cycleSeconds;cycleSeconds+=flight;
     const rootX=x-(ox*Math.cos(yaw)+oz*Math.sin(yaw));
     const rootZ=z-(-ox*Math.sin(yaw)+oz*Math.cos(yaw));
-    return {at,flight,pace,kind,yaw,rootX,rootZ,contact:[x,COURT_FLOOR+oy,z] as Point};
+    return {at,flight,pace,kind,yaw,rootX,rootZ,contact:[x,COURT_FLOOR+oy,z] as Point,slide:undefined as Slide|undefined};
   });
   const RALLY_SECONDS=cycleSeconds;
 
@@ -78,6 +83,28 @@ export function compileRally(exchange:ShotSpec[]){
     return {midX,midZ,first,second,base};
   });
 
+  // Pick the most demanding lateral chase in the live point. A clay court
+  // allows a longer skid at a lower approach speed. Never slide on a serve
+  // return, a volley or one of the synthetic run-out waypoints.
+  if(point){
+    const {clay,last}=point;
+    const slide=slideProfile(clay);
+    let best=clay?2.6:3.65,chosen;
+    for(let i=2;i<=last;i++){
+      const shot=strokes[i],path=paths[i-2];
+      if(shot.kind!=='forehand'&&shot.kind!=='backhand')continue;
+      const across=Math.abs(shot.rootX-path.midX);
+      const peak=across/speedArea(strokes[i-1].flight,slide.duration);
+      if(across<(clay?2.85:3.5)||across<.9*path.second||peak<best)continue;
+      best=peak;chosen=shot;
+    }
+    if(chosen){
+      chosen.slide=slide;
+      // Hip height at impact in the captured strokes vs the sliding stance.
+      chosen.contact[1]+=slideHipHeight-(chosen.kind==='forehand'?.8852:.82429);
+    }
+  }
+
   function playerAt(id:number,shot:number,cycle:number,elapsed:number){
     const previous=shot%2===id?shot:wrap(shot-1,strokes.length);
     const start=strokes[previous],other=strokes[(previous+1)%strokes.length],end=strokes[(previous+2)%strokes.length];
@@ -90,16 +117,26 @@ export function compileRally(exchange:ShotSpec[]){
     const x0=outbound?start.rootX:path.midX, z0=outbound?start.rootZ:path.midZ;
     const x1=outbound?path.midX:end.rootX,z1=outbound?path.midZ:end.rootZ;
     const reaction=other.kind==='serve'?.105:0;
-    const duration=outbound?start.flight-.17:other.flight-.19-reaction;
-    const u=clamp((outbound?sinceHit-.17:sinceHit-start.flight-reaction)/duration);
-    const blend=smooth(u), rate=6*u*(1-u)/duration;
+    const slide=outbound?undefined:end.slide;
+    const duration=outbound?start.flight-.17:other.flight-(slide?0:.19)-reaction;
+    const runTime=outbound?sinceHit-.17:sinceHit-start.flight-reaction;
+    const u=clamp(runTime/(duration-(slide?.duration??0)));
+    let blend=smooth(u),rate=6*u*(1-u)/duration;
+    if(slide){
+      // Square up before the skid. Integrate a push-off, full-speed run
+      // and constant deceleration so momentum lasts right up to contact.
+      const brake=slide.duration,ramp=runRamp*duration,area=speedArea(duration,brake);
+      const t=Math.max(0,runTime),left=Math.max(0,duration-t);
+      blend=t<ramp?t*t/(2*ramp*area):left<brake?1-left*left/(2*brake*area):(t-ramp/2)/area;
+      rate=Math.min(t/ramp,1,left/brake)/area;
+    }
     const pathCycle=previous>shot?cycle-1:cycle;
     const travel=pathCycle*metres[id]+path.base+(outbound?path.first*blend:path.first+path.second*blend);
     const side:1|-1=id===0?1:-1;
     const readyYaw=id===0?0:Math.PI;
     const toReady=Math.atan2(Math.sin(readyYaw-start.yaw),Math.cos(readyYaw-start.yaw));
     const fromReady=Math.atan2(Math.sin(end.yaw-readyYaw),Math.cos(end.yaw-readyYaw));
-    const facing=outbound?start.yaw+toReady*blend:readyYaw+fromReady*blend;
+    const facing=outbound?start.yaw+toReady*blend:readyYaw+fromReady*smooth(u);
     const vx=(x1-x0)*rate,vz=(z1-z0)*rate;
     // Shuffle short adjustments facing the net. Turn into a crossover run
     // for the long chase, and face the incoming ball again as the feet set.
@@ -114,7 +151,7 @@ export function compileRally(exchange:ShotSpec[]){
       court:undefined as string|undefined,x:lerp(x0,x1,blend),z:lerp(z0,z1,blend),side,yaw,lookYaw:0,lookPitch:0,
       vx,vz,travel,turn,seconds:cycle*RALLY_SECONDS+strokes[shot].at+elapsed,
       split:Math.sin(Math.PI*clamp((sinceHit-start.flight+.14)/.24)),
-      kind:strike.kind,pace:strike.pace,relativeTime:nextStroke?-remaining:sinceHit,
+      kind:strike.kind,pace:strike.pace,relativeTime:nextStroke?-remaining:sinceHit,slide:strike.slide,
     };
   }
 

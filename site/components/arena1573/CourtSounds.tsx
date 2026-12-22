@@ -7,9 +7,9 @@ import type {MatchAudio} from './useMatchSound';
 import {visitMatchCues} from './matchSoundCues';
 
 type Court=ReturnType<typeof courtDirectory>[number];
-type Props={audio:MatchAudio;time:RefObject<number>;courts:Court[];focus?:string|null};
+type Props={audio:MatchAudio;time:RefObject<number>;courts:Court[];halfSpeed:boolean;focus?:string|null};
 
-export default function CourtSounds({audio,time,courts,focus}:Props){
+export default function CourtSounds({audio,time,courts,focus,halfSpeed}:Props){
   useGLTF(athleteModelUrl);
   const previous=useRef<{court:Court;seconds:number}|null>(null);
   useEffect(()=>{
@@ -26,13 +26,13 @@ export default function CourtSounds({audio,time,courts,focus}:Props){
     previous.current={court,seconds};
     if(last?.court!==court){audio.stop();return;}
     const right=camera.matrixWorld.elements;
-    visitMatchCues(court.key,last.seconds,seconds,cue=>{
+    visitMatchCues(court.key,last.seconds,seconds,(cue,late)=>{
       const cos=Math.cos(court.rotation),sin=Math.sin(court.rotation);
       const dx=court.x+cue.x*cos+cue.z*sin-eye.x,dz=court.z-cue.x*sin+cue.z*cos-eye.z;
-      const dy=court.y+1-eye.y,d=Math.max(1,Math.hypot(dx,dy,dz));
+      const dy=court.y+(cue.kind==='slide'?.12:1)-eye.y,d=Math.max(1,Math.hypot(dx,dy,dz));
       const pan=(dx*right[0]+dy*right[1]+dz*right[2])/d;
       const volume=.86/(1+d/44);
-      audio.play(cue,volume,Math.max(-.86,Math.min(.86,pan)));
+      audio.play(cue,volume,Math.max(-.86,Math.min(.86,pan)),late,halfSpeed);
     });
   });
   return null;

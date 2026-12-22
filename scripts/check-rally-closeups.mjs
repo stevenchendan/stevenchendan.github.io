@@ -32,6 +32,30 @@ for(const {key} of courtDirectory(data)){
         rig.pose(frame.players[side]);
         return frame;
       }
+      if(stroke.slide){
+        const mark=bone('Clay slide');
+        const outside=bone(stroke.kind==='forehand'?'RightFoot':'LeftFoot');
+        let prior=Infinity,first,markCentre;
+        for(let j=0;j<=16;j++){
+          const t=stroke.slide.duration*(j/16-1);
+          const frame=pose(t*stroke.pace),actor=frame.players[side];
+          const speed=Math.hypot(actor.vx,actor.vz),ankle=position(outside);
+          assert.ok(speed<prior,'The player brakes into contact');
+          assert.ok(ankle.y>.15&&ankle.y<.185,'The sliding foot stays on the surface');
+          if(j){
+            assert.equal(mark.visible,stroke.slide.clay);
+            if(mark.visible){
+              markCentre??=position(mark);
+              assert.ok(position(mark).distanceTo(markCentre)<.001,'The scuff stays fixed on the clay');
+            }
+          }else first=ankle;
+          prior=speed;
+        }
+        assert.ok(prior<.001&&position(outside).distanceTo(first)>.45);
+        assert.ok(position(bone('Hips')).y<.82,'Low sliding stance at contact');
+        pose(.56*stroke.pace);
+        assert.ok(!mark.visible,'Clear the scuff after recovery');
+      }
       if(stroke.kind==='serve'){
         for(let j=-71;j<=-52;j++){
           const frame=pose(j/50);

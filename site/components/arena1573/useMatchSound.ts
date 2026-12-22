@@ -1,10 +1,12 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {MatchCue} from './matchSoundCues';
+import {slideSampleRate,slideSound} from './slideSound';
 
 /** The contact bank has six onset-aligned, quarter-second recordings. */
 export class MatchAudio {
   readonly context=new AudioContext();
   private buffer:AudioBuffer|null=null;
+  private slides=new Map<string,AudioBuffer>();
   private fetching=false;
   private voices=new Set<AudioBufferSourceNode>();
   private abort=new AbortController();
@@ -20,11 +22,24 @@ export class MatchAudio {
     }).catch(()=>{/* Retry on the next interaction. */})
       .finally(()=>{this.fetching=false;});
   }
-  play(cue:MatchCue,volume:number,pan:number){
-    const ctx=this.context,buffer=this.buffer;
-    if(!buffer||ctx.state!=='running'||document.hidden)return;
+  play(cue:MatchCue,volume:number,pan:number,late:number,halfSpeed:boolean){
+    const ctx=this.context;
+    if(ctx.state!=='running'||document.hidden)return;
+    let buffer=this.buffer;
+    if(cue.kind==='slide'){
+      if(late>=cue.slide.duration)return;
+      const key=cue.slide.clay+'-'+cue.variant;
+      buffer=this.slides.get(key)??null;
+      if(!buffer){
+        const samples=slideSound(cue.slide,cue.variant);
+        buffer=ctx.createBuffer(1,samples.length,slideSampleRate);
+        buffer.copyToChannel(samples,0);
+        this.slides.set(key,buffer);
+      }
+    }
+    if(!buffer)return;
     const source=ctx.createBufferSource(),level=ctx.createGain(),stereo=ctx.createStereoPanner();
-    source.buffer=buffer;source.playbackRate.value=cue.rate;
+    source.buffer=buffer;source.playbackRate.value=cue.kind==='hit'?cue.rate:halfSpeed?.5:1;
     stereo.pan.value=pan;
     const start=ctx.currentTime,gain=volume*cue.gain;
     level.gain.value=gain;
@@ -33,7 +48,13 @@ export class MatchAudio {
     source.onended=()=>{
       this.voices.delete(source);source.disconnect();level.disconnect();stereo.disconnect();
     };
-    source.start(start,cue.sample*.25,.25);
+    if(cue.kind==='hit')source.start(start,cue.sample*.25,.25);
+    else {
+      // Skip any missed friction on a slow frame. Leave the impact transient intact.
+      level.gain.setValueAtTime(0,start);
+      level.gain.linearRampToValueAtTime(gain,start+.004);
+      source.start(start,late);
+    }
   }
   stop(){for(const source of this.voices)source.stop();}
   thunder(){

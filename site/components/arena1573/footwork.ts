@@ -9,6 +9,45 @@ const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 const arc=(a:number,b:number)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 export const readyHalfWidth=.27;
 
+// The leading shoe travels with the hips under constant deceleration.
+// Sample its starting position once, even when seeking straight to impact.
+const plantX=.39,plantZ=-.09;
+const traces=new WeakMap<NonNullable<Actor['slide']>,{x:number;z:number;dx:number;dz:number}>();
+export function slideTrace(actor:Actor){
+  const slide=actor.slide!;
+  let trace=traces.get(slide);
+  if(!trace){
+    const t=actor.seconds-actor.relativeTime-slide.duration;
+    const start=courtFrameAt(t,actor.court).players[actor.side===1?0:1];
+    const c=Math.cos(start.yaw),s=Math.sin(start.yaw);
+    const x=(actor.kind==='forehand'?1:-1)*(plantX+.05),z=plantZ-.06;
+    trace={x:start.x+x*c+z*s,z:start.z-x*s+z*c,dx:start.vx*slide.duration/2,dz:start.vz*slide.duration/2};
+    traces.set(slide,trace);
+  }
+  return trace;
+}
+
+// Load the outside leg and let the trailing toe drag. The planted footprints
+// on either side of this interval still drive take-off and the recovery step.
+function slideWeight(actor:Actor){
+  if(!actor.slide)return 0;
+  const t=actor.relativeTime;
+  return smooth(clamp((t+actor.slide.duration+.17)/.17))*smooth(clamp((.39-t)/.29));
+}
+
+type Step={x:number;y:number;z:number;pitch:number;yaw:number;planted:boolean;swing:number};
+function slideFoot(step:Step,actor:Actor,side:number,weight:number){
+  const direction=actor.kind==='forehand'?1:-1,outside=side===direction;
+  const spread=smooth(clamp(1+actor.relativeTime/actor.slide!.duration));
+  const x=side*(outside?plantX:.37+.17*spread),z=outside?plantZ:.16;
+  const depth=actor.z-x*Math.sin(actor.yaw)+z*Math.cos(actor.yaw);
+  const floor=.02*smooth(clamp((11.96-Math.abs(depth))/.15));
+  const yaw=-direction*(outside?.69:.34);
+  return {...step,x:mix(step.x,x,weight),z:mix(step.z,z,weight),
+    y:mix(step.y,floor+(outside?.064:.085),weight),
+    pitch:mix(step.pitch,outside?0:-.13,weight),yaw:step.yaw+arc(step.yaw,yaw)*weight,planted:false};
+}
+
 // Plan one sequence of contacts for each push-off, run and brake. Each
 // supporting shoe stays at its court-space footprint while the hips travel.
 function buildTracks(key?:string){
@@ -98,5 +137,12 @@ export function footwork(actor:Actor){
   const correction=Math.max(0,.084+.116*adjacent-(right.x-left.x));
   const share=smooth(clamp(.5+6*(left.y-right.y)));
   left.x-=correction*share;right.x+=correction*(1-share);
-  return {feet,phase,speed};
+  return finishSteps(actor,feet,phase,speed);
+}
+
+// Shared with the distant pose baker.
+export function finishSteps(actor:Actor,feet:Step[],phase:number,speed:number){
+  const skid=slideWeight(actor);
+  if(skid)feet=feet.map((step,i)=>slideFoot(step,actor,i===0?-1:1,skid));
+  return {feet,phase,speed,skid};
 }

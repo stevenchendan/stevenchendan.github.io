@@ -6,14 +6,14 @@ import {MeshoptSimplifier} from 'three/examples/jsm/libs/meshopt_simplifier.modu
 import {loadModule,loadAthlete} from './rally-fixture.mjs';
 
 loadModule('strokeContacts');
-const {strokes,rallyFrame,RALLY_SECONDS}=loadModule('rallyMotion');
+const {strokes,rallyFrame,RALLY_SECONDS,slideProfile}=loadModule('rallyMotion');
 const {makeAthlete}=loadModule('athleteRig');
-const {readyHalfWidth}=loadModule('footwork');
+const {readyHalfWidth,finishSteps}=loadModule('footwork');
 const {scene,animations}=await loadAthlete();
 const athlete=makeAthlete(scene,animations,'#277b9a',true),root=athlete.group;
 const skeleton=root.getObjectByName('Human_Mesh').skeleton;
 const attachments=['Stringbed','TennisCap'].map(name=>root.getObjectByName(name));
-const {strokeOrder,samplesPerStroke,gaitSamples,extraPoseRows}=loadModule('strokePoseRows');
+const {strokeOrder,samplesPerStroke,gaitSamples,extraPoseRows,slideVariants,slideSamples,slideImpact}=loadModule('strokePoseRows');
 const jointCount=skeleton.bones.length+attachments.length;
 // Keep editorial contact times as exact samples, including exchanges at net.
 const samples=new Set([0,RALLY_SECONDS,...strokes.map(shot=>shot.at)]);
@@ -45,7 +45,7 @@ const {impactTime}=loadModule('strokeContacts');
 const base={...rallyFrame(0).players[0],x:0,z:0,yaw:0,vx:0,vz:0,turn:0,split:0,pace:1};
 const previous=Array.from({length:jointCount},()=>new T.Quaternion());
 function steps(phase,running){
-  return {phase,speed:running?3:0,feet:[0,1].map((side)=>{
+  return {phase,speed:running?3:0,skid:0,feet:[0,1].map((side)=>{
     const t=phase*2*Math.PI+side*Math.PI;
     const lateral=running?.17:readyHalfWidth;
     return {x:side===0?-lateral:lateral,y:.074+(running?.12*Math.max(0,Math.sin(t)):0),z:running?.32*Math.cos(t):side===0?.075:-.075,pitch:0,yaw:0,swing:0,planted:true};
@@ -59,6 +59,14 @@ for(let i=0;i<=gaitSamples;i++){
   const run=i<gaitSamples;
   athlete.pose({...base,turn:run?1:0,relativeTime:4},steps(i/(gaitSamples-1),run));
   root.updateMatrixWorld(true);sample(previous);
+}
+for(const clay of [false,true])for(const kind of slideVariants){
+  const slide=slideProfile(clay);
+  for(let i=0;i<slideSamples;i++){
+    const actor={...base,z:13,kind,slide,relativeTime:(i-slideImpact)/25};
+    athlete.pose(actor,finishSteps(actor,steps(0,false).feet,0,0));
+    root.updateMatrixWorld(true);sample(previous);
+  }
 }
 const skin=scene.getObjectByName('Human_Mesh').geometry;
 await MeshoptSimplifier.ready;

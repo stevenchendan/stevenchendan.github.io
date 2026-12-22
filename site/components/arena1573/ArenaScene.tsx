@@ -622,7 +622,7 @@ function Scene({seek,halfSpeed,matchAudio,quietMorning,movingSun,shadowCourt,onF
     {ready&&!quietMorning&&!take&&away&&<group position={[away.x,away.y,away.z]} rotation={[0,away.rotation,0]}><Suspense fallback={null}><TennisRally active={rally} time={time} phase={away.phase} court={away.key} faces={faces}/></Suspense></group>}
     {ready&&!quietMorning&&(take||!inBowl)&&<Suspense fallback={null}><PrecinctRallies data={data} time={time} surroundings={showPrecinct} selectedVenue={selectedVenue} excludeCourt={take?undefined:away?.id}/></Suspense>}
     {ready&&rally&&matchAudio&&audibleCourts.length>0&&<Suspense fallback={null}>
-      <CourtSounds audio={matchAudio} time={time} courts={audibleCourts}
+      <CourtSounds audio={matchAudio} time={time} courts={audibleCourts} halfSpeed={halfSpeed&&courtside}
         focus={take?take.venue:shadowCourt===undefined?featured?.key:shadowCourt}/>
     </Suspense>}
     <Rig time={time} faces={faces} ready={ready} reducedMotion={reducedMotion} storm={storm} context={showPrecinct} {...{data,areas,selectedVenue,onFocus,shot,rotate,rain,language,onInteract,canvasRef,compassRef,featured,chapter,playing,onCut,filmTime}}/>

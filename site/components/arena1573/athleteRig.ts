@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import type { rallyFrame } from './rallyMotion';
+import {slideHipHeight,type rallyFrame} from './rallyMotion';
 import {playerContactShadows} from './playerContactShadows';
 import {footwork} from './footwork';
 import {fabricSlot,portraits,skinTones,wearsDress} from './athleteKits';
@@ -89,7 +89,7 @@ function recoveryLeg(body:T.Object3D,root:T.Group,side:'Left'|'Right'){
   const lateral=side==='Left'?-1:1;
   const tile=new T.Quaternion(),roll=new T.Euler();
 
-  return (step:Step,weight:number,plant:readonly number[]|undefined,drop:number)=>{
+  return (step:Step,weight:number,plant:readonly number[]|undefined,drop:number,skid:number)=>{
     if(weight>=1&&!plant&&!drop)return;
     target.set(step.x,step.y,step.z);
     root.localToWorld(target);
@@ -114,7 +114,7 @@ function recoveryLeg(body:T.Object3D,root:T.Group,side:'Left'|'Right'){
     const height=Math.sqrt(Math.max(0,upper*upper-along*along));
     // Blend the knee plane into the captured plane as the player plants.
     root.getWorldQuaternion(parentRot);
-    pole.set(lateral*.10,0,-1).applyQuaternion(parentRot).projectOnPlane(axis).normalize();
+    pole.set(lateral*.10-skid*Math.sin(step.yaw),0,-1).applyQuaternion(parentRot).projectOnPlane(axis).normalize();
     bend.copy(knee).sub(hip).projectOnPlane(axis).normalize();
     pole.lerp(bend,weight).normalize();
     kneeTarget.copy(hip).addScaledVector(axis,along).addScaledVector(pole,height);
@@ -259,6 +259,14 @@ export function makeAthlete(source:T.Group,clips:T.AnimationClip[],shirt:string,
     const plant=actor.kind==='serve'?undefined:stance[actor.kind];
     const drop=plant?plant[3]*legWeight:0;
     hips.position.addScaledVector(up,vertical*(1-legWeight)-drop);
+    const skid=gait.skid;
+    if(skid){
+      // Sink into the brake, then drive up through contact. Keep the captured
+      // trunk and arms together so both hands retain their grip.
+      const rise=smooth((actor.relativeTime+.19)/.19);
+      const height=slideHipHeight-.82-.065*(1-rise);
+      hips.position.lerp(pos.copy(hipRest).addScaledVector(up,height),skid);
+    }
     group.updateWorldMatrix(true,true);
     // Receive with the chest over the balls of the feet. The captured swing
     // takes over as its preparation starts, including the service toss.
@@ -294,9 +302,11 @@ export function makeAthlete(source:T.Group,clips:T.AnimationClip[],shirt:string,
     }
     support(actor,gait.speed);
     const leadRight=actor.kind==='backhand'||actor.kind==='backhand-volley';
-    left(gait.feet[0],legWeight,leadRight?undefined:plant,drop);
-    right(gait.feet[1],legWeight,leadRight?plant:undefined,drop);
-    shadows.update(actor.x,actor.z,actor.yaw);
+    // Go straight from the skid to recovery without planting the opposite foot.
+    const stanceWeight=actor.slide?0:legWeight;
+    left(gait.feet[0],stanceWeight,leadRight?undefined:plant,drop,skid);
+    right(gait.feet[1],stanceWeight,leadRight?plant:undefined,drop,skid);
+    shadows.update(actor);
   }
   return {group,pose,setKit,faceCentre(out:T.Vector3){
     // All portraits share this eye line in the Blender bind pose.

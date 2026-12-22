@@ -13,7 +13,8 @@ const patterns=[
   [[2.8,12.8],[-3.1,12.3],[3.3,13.1],[-2.9,12.1],[2.5,12.7],[3.3,11.9]],
   [[2.6,13.1],[-1.8,9.2],[3.2,12.7],[1.4,5.8]],
   [[2.7,13.6],[2.1,12.9],[-2.9,12.6],[-3.3,13.4],[2.6,12.9],[3.1,12.4],[-2.4,11.7],[-3.6,12.8]],
-  [[2.5,12.4],[-2.7,12.7],[1.6,9.4],[3.1,13.1],[-.3,5.8]],
+  // The approach pulls the defender wide before the put-away volley.
+  [[2.5,12.4],[-2.7,12.7],[1.6,9.4],[4.3,13.1],[-.3,5.8]],
   [[2.4,13.1],[-1.8,12.5],[3.2,11.6]],
   [[2.5,12.7],[-2.1,11.7],[2.6,12.3],[1.1,8.8],[-3.3,12.9],[-1.4,4.6]],
 ];
@@ -42,7 +43,7 @@ function buildMatch(key:string){
     const winnerX=-(Math.sign(specs[last-1][0])||1)*(3.55+random()*.38);
     specs.push([winnerX,receiver*14.2,'forehand',1.55,1]);
     if(specs.length%2)specs.push([0,-receiver*12.2,'forehand',1.5,1]);
-    const rally=compileRally(specs),winner=rally.strokes[last];
+    const rally=compileRally(specs,{last,clay}),winner=rally.strokes[last];
     const liveEnd=winner.at+winner.flight;
     const reset=2.9+random()*1.3;
     return {rally,winner,liveEnd,reset,at:0,flip,last};
