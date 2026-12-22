@@ -1,8 +1,8 @@
 import {Color} from 'three';
 
 // The baked motion contains indices into this exact body mesh.
-export const athleteModelUrl='/models/tennis/rally-athlete.glb?v=29a8d663';
-export const athleteMotionUrl='/models/tennis/precinct-motion.bin?v=993fe17b';
+export const athleteModelUrl='/models/tennis/rally-athlete.glb?v=81e829a7';
+export const athleteMotionUrl='/models/tennis/precinct-motion.bin?v=7524aa1a';
 export const courtCrewUrl='/models/tennis/court-crew.glb?v=a08412ca';
 
 // Unbranded kits remain consistent between precinct, courtside and close-up.
