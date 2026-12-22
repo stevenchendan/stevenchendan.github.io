@@ -77,6 +77,8 @@ export function tailorAthlete(mesh,models,dress=false){
     return easing*(.009+.010*(1-smooth(h,.025,.28))*(pleat+front*.50*diagonal));
   }
   const sample=new T.Vector3(),slope=new T.Vector3(),surfaceNormal=new T.Vector3();
+  const boneIndex=name=>mesh.skeleton.bones.findIndex(b=>b.name===name);
+  const leftThigh=boneIndex('LeftUpLeg'),rightThigh=boneIndex('RightUpLeg');
   function vertex(v,color,offset=0,garment){
     const lateral=Math.abs(v.p.x);
     const athletic= .010*Math.exp(-((lateral-.235)**2/.008+(v.p.y-1.365)**2/.012))
@@ -107,12 +109,28 @@ export function tailorAthlete(mesh,models,dress=false){
       origin.x*=1-torso*(.145*waist+.035*rib);
       origin.z+=torso*(.025*rib*smooth(v.p.z,.015,.085)-.10*waist*v.p.z);
     }
+    // The original inner thigh includes weights from the opposite leg.
+    // Keep those at the inseam, away from the free thigh during a lunge.
+    const thighJoint=v.p.x>0?leftThigh:rightThigh;
+    const thighSlot=v.joints.indexOf(thighJoint);
+    const free=thighSlot>=0&&!v.clothShell?1-smooth(v.p.y,.675,.78):0;
+    if(free){
+      const cx=Math.sign(v.p.x)*.096;
+      const a=Math.atan2((origin.x-cx)/.081,origin.z/.09);
+      const shape=free*(1-smooth(v.p.y,.65,.692));
+      origin.x=T.MathUtils.lerp(origin.x,cx+.081*Math.sin(a),shape);
+      origin.z=T.MathUtils.lerp(origin.z,.09*Math.cos(a),shape);
+      surfaceNormal.lerp(sample.set(Math.sin(a),-.15,Math.cos(a)).normalize(),shape).normalize();
+    }
     origin.applyMatrix4(local).toArray(pos,pos.length);
     if(v.grip)v.grip.toArray(gripDelta,gripDelta.length);
     else gripDelta.push(0,0,0);
     direction.copy(surfaceNormal).applyNormalMatrix(normalToLocal).toArray(normal,normal.length);
     color.toArray(colors,colors.length);
-    for(let i=0;i<4;i++){joints.push(v.joints[i]??0);weights.push(v.weights[i]??0);}
+    for(let i=0;i<4;i++){
+      joints.push(v.joints[i]??0);
+      weights.push((v.weights[i]??0)*(1-free)+(i===thighSlot?free:0));
+    }
   }
   const upperThigh=.65,thighEdges={Left:new Map(),Right:new Map()};
   const collarEdge=new Map(),wristEdges={Left:new Map(),Right:new Map()};
@@ -172,7 +190,6 @@ export function tailorAthlete(mesh,models,dress=false){
   }
   // Sew the free garment surfaces to the same joints as their attachment.
   // Build quads in metres, then feed the existing bind-space vertex pipeline.
-  const boneIndex=name=>mesh.skeleton.bones.findIndex(b=>b.name===name);
   function fabricQuad(a,b,c,d,color){
     for(const tri of [[a,b,d],[b,c,d]]){
       const n=tri[1].p.clone().sub(tri[0].p).cross(tri[2].p.clone().sub(tri[0].p)).normalize();
@@ -279,8 +296,8 @@ export function tailorAthlete(mesh,models,dress=false){
     [.205,.113,.044,-.065,.034],[.208,.113,.042,-.064,.033],
     [.244,.113,.048,-.073,.039],[.287,.112,.056,-.083,.046],
     [.328,.111,.060,-.086,.050],[.365,.110,.058,-.077,.052],
-    [.394,.108,.054,-.061,.053],[.419,.106,.051,-.050,.057],
-    [.441,.105,.052,-.049,.063],[.462,.103,.055,-.052,.068],
+    [.394,.108,.055,-.062,.053],[.419,.106,.053,-.052,.057],
+    [.441,.105,.054,-.050,.063],[.462,.103,.055,-.052,.068],
     [.482,.102,.056,-.055,.068],[.503,.101,.056,-.060,.066],
     [.527,.101,.059,-.066,.069],[.557,.100,.065,-.071,.076],
     [.593,.099,.071,-.078,.082],[.628,.097,.079,-.086,.087],

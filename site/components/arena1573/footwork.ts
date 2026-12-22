@@ -11,7 +11,7 @@ export const readyHalfWidth=.27;
 
 // The leading shoe travels with the hips under constant deceleration.
 // Sample its starting position once, even when seeking straight to impact.
-const plantX=.39,plantZ=-.09;
+const plantX=.435,plantZ=-.09;
 const traces=new WeakMap<NonNullable<Actor['slide']>,{x:number;z:number;dx:number;dz:number}>();
 export function slideTrace(actor:Actor){
   const slide=actor.slide!;
@@ -39,7 +39,7 @@ type Step={x:number;y:number;z:number;pitch:number;yaw:number;planted:boolean;sw
 function slideFoot(step:Step,actor:Actor,side:number,weight:number){
   const direction=actor.kind==='forehand'?1:-1,outside=side===direction;
   const spread=smooth(clamp(1+actor.relativeTime/actor.slide!.duration));
-  const x=side*(outside?plantX:.37+.17*spread),z=outside?plantZ:.16;
+  const x=side*(outside?plantX:.435+.205*spread),z=outside?plantZ:.19;
   const depth=actor.z-x*Math.sin(actor.yaw)+z*Math.cos(actor.yaw);
   const floor=.02*smooth(clamp((11.96-Math.abs(depth))/.15));
   const yaw=-direction*(outside?.69:.34);
