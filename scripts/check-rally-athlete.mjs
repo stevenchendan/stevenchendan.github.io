@@ -25,6 +25,12 @@ for(const [i,stroke] of strokes.entries()){
 }
 const pairs=[['LeftUpLeg','LeftLeg'],['LeftLeg','LeftFoot'],['RightArm','RightForeArm'],['RightForeArm','RightHand']];
 const lengths=pairs.map(([a,b])=>at(near,a).distanceTo(at(near,b)));
+// Check the length of each limb independently of the crouch or stance.
+for(const side of ['Left','Right']){
+  const thigh=at(near,side+'UpLeg').distanceTo(at(near,side+'Leg'));
+  const shin=at(near,side+'Leg').distanceTo(at(near,side+'Foot'));
+  assert.ok(Math.abs(thigh+shin-.906)<.005&&Math.abs(thigh-shin)<.005,side+' leg proportions');
+}
 const positions=skinned.geometry.attributes.position;
 let lowest=Infinity,highestSole=-Infinity;
 for(let t=-.16;t<RALLY_SECONDS;t+=1/30){

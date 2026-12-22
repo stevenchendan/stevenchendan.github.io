@@ -24,8 +24,8 @@ function measure(p,axis){
   if(axis==='neckline')return p.y-1.439-1.12*p.x*p.x-.19*(.078-p.z);
   if(axis==='raglan')return Math.abs(p.x)-.124-(1.416-p.y)*.73;
   if(axis==='sidePanel')return Math.abs(p.x)-.127-Math.abs(p.z)*.48;
-  if(axis==='shortHem')return p.y-.662-.027*smooth(Math.abs(p.x),.145,.237);
-  if(axis==='shirtHem')return p.y-.910-.021*smooth(Math.abs(p.x),.10,.175)-.009*smooth(p.z,-.08,.10);
+  if(axis==='shortHem')return p.y-.69-.018*smooth(Math.abs(p.x),.145,.216);
+  if(axis==='shirtHem')return p.y-.962-.021*smooth(Math.abs(p.x),.10,.175)-.009*smooth(p.z,-.08,.10);
   if(axis==='shortStripe')return Math.abs(p.x)-.154-.055*(.93-p.y)-.41*Math.abs(p.z);
   if(axis==='armhole')return Math.abs(p.x)-.245+.086*smooth(p.y,1.205,1.325)
     +.014*smooth(p.z,-.08,.09)+.021*smooth(p.y,1.32,1.43);
@@ -67,14 +67,14 @@ export function tailorAthlete(mesh,models,dress=false){
       const h=measure(p,'shortHem'),w=measure(p,'shirtHem');
       const easing=smooth(h,0,.007)*smooth(-w,0,.018);
       const flute=.5+.5*Math.cos(88*Math.abs(x)+16*y+7*p.z);
-      return easing*(.014+(.024+.012*flute)*(1-smooth(h,.012,.23)));
+      return easing*(.012+(.016+.008*flute)*(1-smooth(h,.012,.22)));
     }
     const h=measure(p,'shirtHem'),collar=-measure(p,'neckline');
     const easing=smooth(h,0,.009)*smooth(collar,0,.022)*smooth(.34-Math.abs(x),0,.009);
     const front=smooth(Math.abs(p.z),.032,.105);
     const pleat=.5+.5*Math.sin(75*x+12*y+9*p.z);
     const diagonal=.5+.5*Math.cos(115*(h+.31*x)+Math.sin(25*x));
-    return easing*(.012+.014*(1-smooth(h,.025,.28))*(pleat+front*.50*diagonal));
+    return easing*(.009+.010*(1-smooth(h,.025,.28))*(pleat+front*.50*diagonal));
   }
   const sample=new T.Vector3(),slope=new T.Vector3(),surfaceNormal=new T.Vector3();
   function vertex(v,color,offset=0,garment){
@@ -114,6 +114,7 @@ export function tailorAthlete(mesh,models,dress=false){
     color.toArray(colors,colors.length);
     for(let i=0;i<4;i++){joints.push(v.joints[i]??0);weights.push(v.weights[i]??0);}
   }
+  const upperThigh=.65,thighEdges={Left:new Map(),Right:new Map()};
   const collarEdge=new Map(),wristEdges={Left:new Map(),Right:new Map()};
   const indices=mesh.geometry.index?.array??source.map((_,i)=>i);
   const triangles=[];
@@ -129,7 +130,7 @@ export function tailorAthlete(mesh,models,dress=false){
     else triangles.push(tri);
   }
   for(const tri of triangles){
-    const levels=[.072,.20,.215,1.455].map(v=>['y',v]);
+    const levels=[upperThigh,1.455].map(v=>['y',v]);
     if(tri.some(v=>v.p.y>.60&&v.p.y<1.01))levels.push(['shortHem',0],['shortHem',.009],['shortStripe',0],['shirtHem',0],['shirtHem',.012]);
     if(tri.some(v=>v.p.y>1.2 && Math.abs(v.p.x)>.29))for(const v of [-.735,-.69,-.34,-.330, .330,.34,.69,.735])levels.push(['x',v]);
     if(tri.some(v=>v.p.y>.91&&v.p.y<1.51)){
@@ -143,11 +144,11 @@ export function tailorAthlete(mesh,models,dress=false){
     for(const poly of polygons){
       if(poly.length<3)continue;
       const p=poly.reduce((v,u)=>v.add(u.p),new T.Vector3()).divideScalar(poly.length);
-      if(p.y<.072 || p.y>1.455 || Math.abs(p.x)>.745)continue;
+      if(p.y<upperThigh || p.y>1.455 || Math.abs(p.x)>.745)continue;
+      for(const v of poly)if(Math.abs(v.p.y-upperThigh)<1e-6)thighEdges[v.p.x>0?'Left':'Right'].set(key(v.p),v);
       for(const v of poly)if(Math.abs(v.p.y-1.455)<1e-6)collarEdge.set(key(v.p),v);
       for(const v of poly)if(Math.abs(Math.abs(v.p.x)-.745)<1e-6)wristEdges[v.p.x>0?'Left':'Right'].set(key(v.p),v);
       let color=skinTone,offset=0,garment;
-      if(p.y<.215){color=p.y<.20?sock:trim;offset=.002;}
       if((dress?p.y>=.751:measure(p,'shortHem')>=0) && measure(p,'shirtHem')<0){
         if(dress){color=shorts;offset=.003;}
         else {garment='shorts';color=measure(p,'shortStripe')>0 || measure(p,'shortHem')<.009?shortsPanel:shorts;}
@@ -268,6 +269,43 @@ export function tailorAthlete(mesh,models,dress=false){
     }
   }
   models.updateMatrixWorld(true);
+  // Replace the sparse lower-body cage with shaped cross sections. The
+  // front of the knee follows the kneecap while the calf swells behind it.
+  // Rows give height, lateral centre, width radius, back and front in metres.
+  const sections=[
+    [.060,.114,.040,-.073,.024],[.095,.114,.041,-.071,.024],
+    [.133,.114,.039,-.063,.022],[.165,.113,.040,-.060,.026],
+    [.190,.113,.043,-.062,.031],[.199,.113,.044,-.064,.033],
+    [.205,.113,.044,-.065,.034],[.208,.113,.042,-.064,.033],
+    [.244,.113,.048,-.073,.039],[.287,.112,.056,-.083,.046],
+    [.328,.111,.060,-.086,.050],[.365,.110,.058,-.077,.052],
+    [.394,.108,.054,-.061,.053],[.419,.106,.051,-.050,.057],
+    [.441,.105,.052,-.049,.063],[.462,.103,.055,-.052,.068],
+    [.482,.102,.056,-.055,.068],[.503,.101,.056,-.060,.066],
+    [.527,.101,.059,-.066,.069],[.557,.100,.065,-.071,.076],
+    [.593,.099,.071,-.078,.082],[.628,.097,.079,-.086,.087],
+  ];
+  for(const [side,sign] of [['Left',1],['Right',-1]]){
+    const leg=boneIndex(side+'Leg'),thigh=boneIndex(side+'UpLeg'),ankle=boneIndex(side+'Foot');
+    const count=24;
+    const rings=sections.map(([y,cx,rx,back,front])=>Array.from({length:count},(_,j)=>{
+      const a=2*Math.PI*j/count,s=Math.sin(a),c=Math.cos(a);
+      const p=new T.Vector3(sign*cx+rx*s,y,(front+back+(front-back)*c)/2);
+      const knee=smooth(y,.404,.525),foot=.38*(1-smooth(y,.06,.115));
+      return {p,n:new T.Vector3(),clothShell:true,joints:[leg,thigh,ankle],weights:[1-knee-foot,knee,foot]};
+    }));
+    for(const [i,ring] of rings.entries())for(const [j,v] of ring.entries()){
+      const along=rings[Math.min(i+1,rings.length-1)][j].p.clone().sub(rings[Math.max(0,i-1)][j].p);
+      const across=ring[(j+1)%count].p.clone().sub(ring[(j+count-1)%count].p);
+      v.n.crossVectors(across,along).normalize();
+    }
+    for(let i=1;i<rings.length;i++)for(let j=0;j<count;j++){
+      const k=(j+1)%count,a=rings[i-1],b=rings[i];
+      const color=b[j].p.y<=.199?sock:b[j].p.y<=.208?trim:skinTone;
+      fabricQuad(a[j],a[k],b[k],b[j],color);
+    }
+    joinRings(thighEdges[side],rings.at(-1),'x');
+  }
   // The nape, jaw and throat come from the same sculpt. Anchor the clavicle
   // end to the neck joint and the shared jaw edge to the skull during rotation.
   const head=mesh.skeleton.bones.findIndex(b=>b.name==='Head');
@@ -327,8 +365,8 @@ export function tailorAthlete(mesh,models,dress=false){
     const x=Math.abs(origin.x),y=origin.y;
     const shoulder=.025*Math.exp(-((x-.23)**2/.012+(y-1.34)**2/.010));
     const chest=.018*Math.exp(-((y-1.22)**2/.019))*(1-smooth(x,.17,.29));
-    const thigh=.014*Math.exp(-((y-.68)**2/.014));
-    const calf=.010*Math.exp(-((y-.38)**2/.007));
+    const thigh=.010*Math.exp(-((y-.64)**2/.010));
+    const calf=.006*Math.exp(-((y-.33)**2/.004));
     const extent=(shoulder+chest+thigh+calf)*smooth(y,.20,.28)*(1-smooth(y,1.41,1.455))*(1-smooth(x,.38,.54));
     delta.copy(bindNormal).multiplyScalar(extent);
     delta.y=0;

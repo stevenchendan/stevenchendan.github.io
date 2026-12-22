@@ -2,6 +2,7 @@
 // First sculpt the portraits with scripts/sculpt-tennis-players.py in Blender.
 // Usage: node scripts/pack-rally-athlete.mjs <Tennis-Agent frontend directory> [portrait GLB]
 import fs from 'node:fs/promises';
+import {loadModule} from './rally-fixture.mjs';
 import {loadRunningClip} from './running-clip.mjs';
 import {tailorAthlete} from './tennis-kit.mjs';
 import {calibrateRelease,mountRacket} from './tennis-release.mjs';
@@ -40,6 +41,35 @@ mesh.parent.add(dress);
 dress.updateWorldMatrix(true,false);
 tailorAthlete(dress,portraits,true);
 tailorAthlete(mesh,portraits);
+
+// Extend thigh and shin equally in the original bind frame. Move each
+// shoe as a rigid piece and leave the upper body and racket sockets intact.
+const {LEG_EXTENSION}=loadModule('strokeContacts');
+const bodyInverse=mesh.matrixWorld.clone().invert(),point=new T.Vector3();
+for(const side of ['Left','Right']){
+  for(const joint of ['Leg','Foot']){
+    const bone=athlete.getObjectByName(side+joint);
+    bone.getWorldPosition(point);point.y-=LEG_EXTENSION/2;
+    bone.position.copy(bone.parent.worldToLocal(point));
+    bone.updateWorldMatrix(false,true);
+  }
+}
+for(const cut of [mesh,dress]){
+  const pos=cut.geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    point.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);
+    if(point.y>=.864)continue;
+    // At the knee the offset is half the total. Below the shoe collar
+    // it is constant to preserve the sole and ankle shape.
+    const drop=point.y>.463?(.864-point.y)/.401:1+Math.min(1,(.463-point.y)/.335);
+    point.y-=drop*LEG_EXTENSION/2;
+    point.applyMatrix4(bodyInverse);
+    pos.setXYZ(i,point.x,point.y,point.z);
+  }
+  cut.skeleton.bones.forEach((b,i)=>{
+    if(/Leg|Foot|Toe/.test(b.name))cut.skeleton.boneInverses[i].copy(b.matrixWorld).invert().multiply(cut.matrixWorld);
+  });
+}
 
 // Merge the authored 16 × 19 strung racket into one mesh and attach its grip
 // to the target wrist. The head centre is also the ball contact landmark.
@@ -140,6 +170,14 @@ const clips=kinds.map(kind=>{
   return new T.AnimationClip(kind,-1,tracks);
 });
 clips.push(await loadRunningClip(upstream,athlete));
+// Raise all hip tracks together so the planted shoes stay on the court.
+const rise=hips.parent.worldToLocal(new T.Vector3(0,LEG_EXTENSION,0))
+  .sub(hips.parent.worldToLocal(new T.Vector3()));
+hips.position.add(rise);
+for(const clip of clips)for(const track of clip.tracks){
+  if(track.name!=='Hips.position')continue;
+  for(let i=0;i<track.values.length;i+=3)point.fromArray(track.values,i).add(rise).toArray(track.values,i);
+}
 athlete.userData.motionCredits='motion-credits.txt';
 const bytes=await new GLTFExporter().parseAsync(athlete,{binary:true,animations:clips});
 await fs.writeFile(new URL('rally-athlete.glb',base),Buffer.from(bytes));

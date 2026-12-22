@@ -1,5 +1,5 @@
 import {compileRally,rallyFrame,RALLY_SECONDS,type ShotSpec} from './rallyMotion';
-import {serveBall,type StrokeKind} from './strokeContacts';
+import {LEG_EXTENSION,serveBall,type StrokeKind} from './strokeContacts';
 
 export const tossTime=1.43;
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
@@ -124,7 +124,7 @@ function buildMatch(key:string){
       const live=since<0,dx=live?f.ball[0]-a.x:-a.x,dz=live?f.ball[2]-a.z:-a.z;
       const distance=Math.hypot(dx,dz);
       a.lookYaw=Math.max(-.48,Math.min(.48,turn(a.yaw,Math.atan2(-dx,-dz))));
-      a.lookPitch=live?Math.max(-.18,Math.min(.23,Math.atan2(f.ball[1]-1.68,distance))):0;
+      a.lookPitch=live?Math.max(-.18,Math.min(.23,Math.atan2(f.ball[1]-1.68-LEG_EXTENSION,distance))):0;
     }
     return {...f,ballVisible:since<.38};
   }

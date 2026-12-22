@@ -184,7 +184,7 @@ export function makeAthlete(source:T.Group,clips:T.AnimationClip[],shirt:string,
   setKit(shirt);
   const shadows=playerContactShadows(group,body);
   const hips=body.getObjectByName('Hips')!;
-  const hipRest=hips.position.clone();
+  const hipRest=hips.position.clone(),readyHeight=hips.getWorldPosition(new T.Vector3()).y;
   const q=new T.Quaternion(),pos=new T.Vector3();
   const poseBones:T.Bone[]=[];
   body.traverse(o=>{if(o instanceof T.Bone)poseBones.push(o);});
@@ -255,7 +255,7 @@ export function makeAthlete(source:T.Group,clips:T.AnimationClip[],shirt:string,
     const waiting=(1-weight)*(1-moving*(.46+.54*actor.turn));
     const shuffle=moving*(1-actor.turn);
     const compression=.5+.5*Math.cos(4*Math.PI*gait.phase);
-    const vertical=.047*actor.split-(.015+.032*compression)*shuffle-.065*waiting-.024*moving;
+    const vertical=.047*actor.split-(.015+.032*compression)*shuffle-.025*waiting-.012*moving;
     const plant=actor.kind==='serve'?undefined:stance[actor.kind];
     const drop=plant?plant[3]*legWeight:0;
     hips.position.addScaledVector(up,vertical*(1-legWeight)-drop);
@@ -264,7 +264,7 @@ export function makeAthlete(source:T.Group,clips:T.AnimationClip[],shirt:string,
       // Sink into the brake, then drive up through contact. Keep the captured
       // trunk and arms together so both hands retain their grip.
       const rise=smooth((actor.relativeTime+.19)/.19);
-      const height=slideHipHeight-.82-.065*(1-rise);
+      const height=slideHipHeight-readyHeight-.065*(1-rise);
       hips.position.lerp(pos.copy(hipRest).addScaledVector(up,height),skid);
     }
     group.updateWorldMatrix(true,true);

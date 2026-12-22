@@ -6,6 +6,7 @@ import {loadModule,loadAthlete} from './rally-fixture.mjs';
 const {courtDirectory}=loadModule('courtPlacements');
 const {courtMatch,nextImpact,tossTime}=loadModule('courtMatches');
 const {makeAthlete}=loadModule('athleteRig');
+const {COURT_FLOOR,slideHipHeight}=loadModule('rallyMotion');
 const {footwork}=loadModule('footwork');
 const {matchPair}=loadModule('athleteKits');
 const data=JSON.parse(fs.readFileSync(new URL('../public/data/1573-context.json',import.meta.url)));
@@ -52,7 +53,7 @@ for(const {key} of courtDirectory(data)){
           prior=speed;
         }
         assert.ok(prior<.001&&position(outside).distanceTo(first)>.45);
-        assert.ok(position(bone('Hips')).y<.82,'Low sliding stance at contact');
+        assert.ok(Math.abs(position(bone('Hips')).y-COURT_FLOOR-slideHipHeight)<.001,'Calibrated sliding stance at contact');
         pose(.56*stroke.pace);
         assert.ok(!mark.visible,'Clear the scuff after recovery');
       }

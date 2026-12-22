@@ -1,8 +1,8 @@
-import { STROKE_CONTACT, type StrokeKind } from './strokeContacts';
+import { LEG_EXTENSION, STROKE_CONTACT, type StrokeKind } from './strokeContacts';
 
 export const COURT_FLOOR = .095;
 export const BALL_RADIUS = .0335;
-export const slideHipHeight=.70;
+export const slideHipHeight=.70+LEG_EXTENSION;
 const bounceHeight = .115 + BALL_RADIUS;
 type Point = [number,number,number];
 export type ShotSpec = [x:number,z:number,kind:StrokeKind,flight:number,pace:number];
@@ -101,7 +101,8 @@ export function compileRally(exchange:ShotSpec[],point?:{last:number;clay:boolea
     if(chosen){
       chosen.slide=slide;
       // Hip height at impact in the captured strokes vs the sliding stance.
-      chosen.contact[1]+=slideHipHeight-(chosen.kind==='forehand'?.8852:.82429);
+      const capturedHeight=LEG_EXTENSION+(chosen.kind==='forehand'?.8852:.82429);
+      chosen.contact[1]+=slideHipHeight-capturedHeight;
     }
   }
 
