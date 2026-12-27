@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>科莫湖畔 · Lago di Como</title>
+    <meta name="description" content="从湖畔山林俯瞰科莫湖，在微风、波光与船影间观看一场网球对打。双击画面切换球场近景。" />
+    <meta name="theme-color" content="#0f1512" />
+    <link rel="canonical" href="https://stevenchendan.github.io/como/" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <img id="como-plate" src="/images/como/como.png" alt="意大利科莫湖畔，树林环绕的网球场与远处的湖光山色" fetchpriority="high" />
+    <canvas id="como-scene" width="1350" height="1080" aria-label="湖畔网球对打。双击或按 C 切换球场近景，按 F 切换全屏。"></canvas>
+    <script src="../components/como/scene.mjs"></script>
+  </body>
+</html>
+
+<style>
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #0f1512;
+  }
+  img, canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  img { object-fit: cover; object-position: 62% 47%; }
+  canvas { visibility: hidden; touch-action: manipulation; }
+</style>
