@@ -10,7 +10,7 @@ export function bridgeSections(points:number[][]){
     const length=distances[i]-distances[i-1],count=Math.ceil(length/3);
     for(let j=i===1?0:1;j<=count;j++){
       const t=j/count,station=distances[i-1]+t*length;
-      const u=Math.min(1,Math.min(station,total-station)/84);
+      const u=Math.min(1,Math.min(station/84,(total-station)/70));
       const h=.025+6.825*u*u*(3-2*u);
       let nx=dz/length,nz=-dx/length;
       if(j===count&&i<nodes.length-1){

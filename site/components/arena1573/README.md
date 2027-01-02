@@ -167,6 +167,10 @@ Verified production rendering at 1573 and Eastern courts, Classic and Ink wash, 
 
 ## Cross-validated precinct rebuild (AGE-282–286)
 
+Open `/ao/?arena=east&view=hero&court=24` to inspect the eastern footbridge. The approaches in `precinctBridges.ts` use specific footprint vertices and mapped route endpoints. After refreshing the context data, check the vertex order and run `node scripts/check-ao-bridges.mjs` for deck continuity, support placement, clearances and riverbank overlap.
+
+The Yarra mesh, path clipping and visitor placement share the banks in `precinctGeometry.ts`. Bridge heights and the connecting walks between riverside landings are visual estimates. The water simulates reflections of the sky, banks and Olympic Boulevard bridge. Reduced motion pauses the ripples.
+
 See `docs/precinct/reference-audit.md` for source comparisons, imagery-date limits and modelling decisions, and `docs/precinct/building-inventory.json` for all 107 current footprint/tier records. Regenerate the inventory with `node scripts/audit-precinct.mjs`.
 
 The new pass corrects six clay courts, five elevated hard courts, outdoor screens/lights and western show-court seating; reconstructs arena trusses, pleats, entry pods and instanced seats; adds NTC roof cowls and Centrepiece; and distinguishes tram platforms, open bridges and peripheral stadium voids. Paving now has an original metre-scaled pattern. Roof poses, temporary oval amenities, heights and minor facades remain interpretive. No reference imagery or proprietary mesh assets are embedded.

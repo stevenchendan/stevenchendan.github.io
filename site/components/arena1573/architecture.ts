@@ -32,7 +32,7 @@ export function facade(b:Batch,outline:number[][],base:number,height:number,glas
 }
 
 /** Roof profiles retained for every city tier; details are scale cues, not surveyed. */
-export function supportBuilding(b:Batch,building:Building){
+export function supportBuilding(b:Batch,building:Building,groundTier=false){
   const {ring,base,height}=building,top=base+height;
   if(building.structureType==='Tram Stop'){
     const platform=new T.ExtrudeGeometry(new T.Shape(ring.map(p=>new T.Vector2(p[0],-p[1]))),{depth:.25,bevelEnabled:false});platform.rotateX(-Math.PI/2);b.add(platform,'#b7bcb8');
@@ -44,9 +44,7 @@ export function supportBuilding(b:Batch,building:Building){
   const ntc=building.id==='810422-1-0', pavilion=building.id==='812707-1-0', centre=building.name==='Centrepiece Melbourne',office=building.id==='808864-1-0';
   const h=ntc?13:centre?15:pavilion?14:office?22:height;
   const shape=new T.Shape(ring.map(p=>new T.Vector2(p[0],-p[1])));
-  if(pavilion){
-    // The mapped pavilion tier starts 3 m above the plaza. Carry its curved
-    // perimeter down past the lowest ground finish to enclose the lower storey.
+  if(groundTier||pavilion){
     const footing=-.16;
     const plinth=new T.ExtrudeGeometry(shape,{depth:base-footing,bevelEnabled:false});
     plinth.rotateX(-Math.PI/2);plinth.translate(0,footing,0);b.add(plinth,'#979d9b');

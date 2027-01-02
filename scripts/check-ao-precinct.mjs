@@ -32,8 +32,7 @@ const water=[[0,-10],[10,-10],[10,10],[0,10]];
 assert.equal(JSON.stringify(outsideRingIntervals([-5,0],[15,0],water)),JSON.stringify([[0,.25],[.75,1]]));
 assert.equal(outsideRingIntervals([2,0],[8,0],water).length,0,'Submerged paths are removed');
 assert.equal(JSON.stringify(outsideRingIntervals([-5,20],[15,20],water)),JSON.stringify([[0,1]]));
-const riverBank=[[-210,-260],[-175,-170],[-151,-82],...(data.features.find(f=>f.id==='way/991624386')?.points??[])];
-const riverRing=[...riverBank.map(([x,z])=>[x-16,z]),[-325,260],[-325,-265]];
+const {riverRing}=spatial.exports;
 for(const path of data.features.filter(f=>f.kind==='path'&&f.name!=='Tanderrum Bridge')){
   for(let i=1;i<path.points.length;i++){
     const a=path.points[i-1],b=path.points[i];

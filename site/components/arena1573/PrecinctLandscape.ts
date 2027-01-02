@@ -36,10 +36,10 @@ export function addGroundPhotography(root:T.Group, invalidate:()=>void, onSettle
       o.material.color.set('#ffffff');o.material.map=map;o.material.needsUpdate=true;
       return;
     }
-    if(!(o instanceof T.Mesh)||!o.name.startsWith('ground-')||!(o.material instanceof T.MeshStandardMaterial))return;
+    if(!(o instanceof T.Mesh)||!o.name.startsWith('ground-#')||!(o.material instanceof T.MeshStandardMaterial))return;
     const material=o.material, previous=material.onBeforeCompile, key=material.customProgramCacheKey();
     // Preserve fine joint lines and stone grain close to the pedestrian.
-    const base=['ground-#758268','ground-#829078','ground-water'].includes(o.name);
+    const base=['ground-#758268','ground-#829078'].includes(o.name);
     const contribution=base?1:o.name==='ground-#b8bcb8'?.89:o.name==='ground-#eef0e7'?0:.30;
     if(!contribution)return;
     material.onBeforeCompile=function(shader,renderer){

@@ -1,7 +1,8 @@
 import {pavilionEnvelope} from './RodLaverPavilion';
 import {mcaRow,mcaLowerRows} from './mcaProfile';
-import {forkBridgeId,forkBridgeParts,currentForkBridgeRing,tennisBridgeId,tennisBridgeParts} from './forkBridge';
-import { bridgeSections } from './bridge';
+import { guard } from './bridgeDeck';
+import { buildBridges, flackEntry } from './precinctBridges';
+import { addYarra, riverWalks } from './yarra';
 import { grandSlamOval } from './GrandSlamOval';
 import { festivalStructures } from './FestivalStructures';
 import { outerCourtStands } from './OuterCourtStands';
@@ -14,12 +15,12 @@ import { facade, supportBuilding } from './architecture';
 import { ArenaRoof, copperRoofHeight, rodLaverAnnexes } from './roofs';
 import { rodLaverBowl } from './RodLaverBowl';
 import { courtMaterial, precinctMaterial } from './materials';
-import { courtElevation } from './courtPlacements';
+import { courtElevation, easternPlazaHeight } from './courtPlacements';
 import { buildingVenue, courtVenue } from './venueVisibility';
 import { arenaEntryFacilities, eventFacilities } from './EventFacilities';
 import { routeFinish } from './eventLayout';
 import { EVENT_CONCOURSE, GROUND, GroundSurfaces } from './ground';
-import {arenaEntries,carveEntries,entrance} from './arenaAccess';
+import {arenaEntries,carveEntries,cutEntry,entrance} from './arenaAccess';
 import {insidePassage,passage,playerEntry} from './bowlAccess';
 import {showCourtEnvelope} from './showCourtEnvelope';
 
@@ -414,17 +415,21 @@ export function buildContext(data: ContextData, part?:string) {
   if(wants('oval'))grandSlamOval(venue('oval'));
   festivalStructures(venue,id=>spectatorsFor(venue(id)),part);
   if(wants('east')){
-    venue('east').box(653,2.85,219,111,5.7,46,'#9babae');
+    venue('east').box(653,(easternPlazaHeight-.16)/2,219,111,easternPlazaHeight+.16,46,'#9babae');
+    // Leave the two bridge landings open at the north corners.
+    const edge=[[597.5,201.68],[597.5,242],[708.5,242],[708.5,200.62]];
+    for(let i=1;i<edge.length;i++)guard(venue('east'),edge[i-1],edge[i],easternPlazaHeight,easternPlazaHeight,i===edge.length-1);
     for(let x=600;x<708;x+=6)venue('east').box(x,2.4,242,.35,4.5,.3,'#c1c8c7');
   }
+  const bridgePaths=landscape?buildBridges(environment,data):undefined;
   const roadNodes=new Map<string,number>();
   if(landscape){
     ground.polygon([[-1500,-1500],[1500,-1500],[1500,1500],[-1500,1500]],-.15,'#758268');
     ground.polygon(EVENT_CONCOURSE,GROUND.concourse,'#b8bcb8');
-    // Both Yarra shorelines in the same metre grid as the city orthophoto.
-    const riverShape=new T.Shape(riverRing.map(([x,z])=>new T.Vector2(x,-z)));
-    const riverGeometry=new T.ShapeGeometry(riverShape);riverGeometry.rotateX(-Math.PI/2);riverGeometry.translate(0,-.06,0);
-    const river=new T.Mesh(riverGeometry,new T.MeshStandardMaterial({color:'#547d80',roughness:.55,metalness:.03}));river.name='ground-water';river.receiveShadow=true;b.group.add(river);
+    addYarra(b.group);
+    for(const walk of riverWalks(data))for(let i=1;i<walk.length;i++){
+      ground.strip(walk[i-1],walk[i],3,GROUND.path,'#c8cac4',true,true);
+    }
     const apronRing=(w:number,d:number,r:number)=>roundedPath(w,d,r).getPoints(12).map(p=>[p.x,-p.y]);
     ground.polygon(apronRing(33,41.5,13),GROUND.apron,'#cccac2');
     ground.polygon(apronRing(25,34,14),GROUND.path-.013,'#a4adae',apronRing(24.2,33.2,13.2));
@@ -452,25 +457,11 @@ export function buildContext(data: ContextData, part?:string) {
     if(f.kind==='path'){
       const finish=routeFinish(f);
       if(!finish)continue;
-      if(f.name==='Tanderrum Bridge'){
-        const sections=bridgeSections(f.points);
-        for(let i=1;i<sections.length;i++){
-          const a=sections[i-1],c=sections[i],g=new T.BoxGeometry(2,1,2);
-          const pos=g.attributes.position;
-          for(let j=0;j<pos.count;j++){
-            const end=pos.getZ(j)>0?c:a,side=pos.getX(j)*3;
-            pos.setXYZ(j,end.x+end.nx*side,end.h+(pos.getY(j)-.5)*.48,end.z+end.nz*side);
-          }
-          g.computeVertexNormals();b.add(g,'#d7d4c5');
-          for(const side of [-2.9,2.9]){
-            const ax=a.x+a.nx*side,az=a.z+a.nz*side,cx=c.x+c.nx*side,cz=c.z+c.nz*side;
-            for(const rail of [.58,1.1])b.rod([ax,a.h+rail,az],[cx,c.h+rail,cz],.04,'#818984');
-            b.rod([ax,a.h,az],[ax,a.h+1.1,az],.04);
-            if(i===sections.length-1)b.rod([cx,c.h,cz],[cx,c.h+1.1,cz],.04);
-          }
-          if(c.h>1.5&&Math.floor(a.station/22)!==Math.floor(c.station/22))
-            b.box(c.x,(c.h-.48)/2,c.z,1.1,c.h-.48,1.1,'#aeb2a9');
-        }
+      if(bridgePaths?.has(f.id))continue;
+      // Closed pedestrian islands under the eastern bridges describe paved
+      // areas. A strip around their outline leaves a slot down the centre.
+      if(f.id==='way/131876312'||f.id==='way/24488399'){
+        ground.polygon(f.points,GROUND.path-.012,finish.color);
         continue;
       }
       const width=finish.width;
@@ -559,13 +550,14 @@ export function buildContext(data: ContextData, part?:string) {
     const id=buildingVenue(building);
     if(part && (id??'landscape')!==part)return;
     b=id?venue(id):environment;
-    if(building.id==='805343-2-0')return; // Duplicate Olympic Boulevard bridge tier.
+    if(building.structureType==='Bridge'||building.structureType==='Jetties'||building.id==='803375-1-0')return; // Built together with their approaches.
     if(building.id.startsWith('806665-')){
       if(building.id!=='806665-1-0')return;
       // AAMI is peripheral context, but its open field must not be a solid slab.
       const cx=654,cz=391,outer=roundedPath(97,103,32),inner=roundedPath(49,70,12);
       const wall=roundedPath(94,100,30);wall.holes.push(new T.Path(roundedPath(81,88,23).getPoints(48).reverse()));
-      const shell=new T.ExtrudeGeometry(wall,{depth:15,bevelEnabled:false});shell.rotateX(-Math.PI/2);shell.translate(cx,0,cz);b.add(shell,'#93a8ac');
+      const shell=new T.ExtrudeGeometry(wall,{depth:15,bevelEnabled:false});shell.rotateX(-Math.PI/2);shell.translate(cx,0,cz);
+      b.add(cutEntry(shell,flackEntry),'#93a8ac');entrance(b,flackEntry);
       const pitch=new T.PlaneGeometry(81,119);pitch.rotateX(-Math.PI/2);pitch.translate(cx,.18,cz);
       const turf=new T.Mesh(pitch,new T.MeshStandardMaterial({color:'#507f50',roughness:.94}));turf.name='ortho-aami';turf.receiveShadow=true;b.group.add(turf);
       // The lower seating banks join the field apron to the shaded canopy.
@@ -626,50 +618,6 @@ export function buildContext(data: ContextData, part?:string) {
           b.box(x+Math.cos(yaw)*u+Math.sin(yaw)*.7,76.7+row*2.16,z-Math.sin(yaw)*u+Math.cos(yaw)*.7,1.46,1.42,.18,'#ced2c8',yaw);
         }
       }
-      return;
-    }
-    // This footprint is the elevated bridge, rebuilt as an open deck above.
-    if(building.id==='810459-2-0')return;
-    if(building.structureType==='Bridge'){
-      if(building.id===forkBridgeId)building={...building,ring:currentForkBridgeRing(building.ring)};
-      // The city data describes the full bridge elevation envelope, not a solid
-      // building. Keep open clearance under its deck instead of extruding a wall.
-      const top=building.base+building.height,fork=building.id===forkBridgeId,tennis=building.id===tennisBridgeId;
-      const parts=fork?forkBridgeParts(building.ring,top):tennis?tennisBridgeParts(building.ring,top):[{ring:building.ring,height:(_x:number,_z:number)=>top}];
-      for(const part of parts){
-        const deck=new T.Shape(part.ring.map(p=>new T.Vector2(p[0],-p[1])));
-        const geometry=new T.ExtrudeGeometry(deck,{depth:.65,bevelEnabled:false});
-        geometry.rotateX(-Math.PI/2);
-        const pos=geometry.attributes.position;
-        for(let i=0;i<pos.count;i++)pos.setY(i,pos.getY(i)+part.height(pos.getX(i),pos.getZ(i))-.65);
-        geometry.computeVertexNormals();b.add(geometry,'#b6beb7');
-      }
-      const xs=building.ring.map(p=>p[0]),zs=building.ring.map(p=>p[1]);
-      for(let x=Math.min(...xs)+2;x<Math.max(...xs);x+=12)for(let z=Math.min(...zs)+2;z<Math.max(...zs);z+=24){
-        const part=parts.find(p=>pointInRing([x,z],p.ring));
-        const h=part?part.height(x,z)-.65:0;
-        if(h>.15)b.box(x,h/2,z,1.1,h,1.1,'#929f98');
-      }
-      let railDistance=0;
-      building.ring.forEach((p,i)=>{
-        if(!i)return;
-        const a=building.ring[i-1],dx=p[0]-a[0],dz=p[1]-a[1],span=Math.hypot(dx,dz);
-        if(span<.02)return;
-        // Leave both street-level mouths open. The original ring closes across each one.
-        if(fork&&(i===97||i===241))return;
-        if(tennis&&(i===1||i===25))return;
-        const part=tennis?(parts.find(part=>part.ring.some(v=>v[0]===a[0]&&v[1]===a[1])&&part.ring.some(v=>v[0]===p[0]&&v[1]===p[1]))??parts[2]):fork&&i>27&&i<=161?parts[0]:fork&&i>162&&i<=294?parts[1]:parts[parts.length-1];
-        const ha=part.height(a[0],a[1]),hp=part.height(p[0],p[1]);
-        b.rod([a[0],ha+1.05,a[1]],[p[0],hp+1.05,p[1]],.07,'#667b78');
-        if(fork||tennis){
-          b.rod([a[0],ha+.55,a[1]],[p[0],hp+.55,p[1]],.055,'#97a6a5');
-          b.rod([a[0],ha-.23,a[1]],[p[0],hp-.23,p[1]],.09,'#536b74');
-          for(let d=Math.ceil(railDistance/2.2)*2.2;d<railDistance+span;d+=2.2){
-            const t=(d-railDistance)/span;b.box(a[0]+dx*t,ha+(hp-ha)*t+.52,a[1]+dz*t,.075,1.04,.075,'#62787e');
-          }
-          railDistance+=span;
-        }
-      });
       return;
     }
     if(building.name==='Margaret Court Arena')return;
@@ -775,7 +723,11 @@ export function buildContext(data: ContextData, part?:string) {
       }
       return;
     }
-    supportBuilding(b,building);
+    // Some city extracts begin at an upper storey. Only ground the lowest
+    // surviving tier of each structure, preserving all modelled setbacks.
+    const footprint=building.id.split('-')[0];
+    const groundTier=building.base>0&&!data.buildings.some(o=>o.id.startsWith(footprint+'-')&&o.base<building.base);
+    supportBuilding(b,building,groundTier);
   });
   // Clip each roof fold to the OSM footprint, so the copper roof's sawtooth
   // silhouette follows the irregular building without floating geometry.

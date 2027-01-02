@@ -2,7 +2,8 @@ import type { ContextData } from './model';
 import { courtFrame } from './precinctGeometry';
 import { courtVenue } from './venueVisibility';
 
-export function courtElevation(x:number,layer?:number){return x>590&&x<709&&layer===1?5.75:0;}
+export const easternPlazaHeight=5.75;
+export function courtElevation(x:number,layer?:number){return x>590&&x<709&&layer===1?easternPlazaHeight:0;}
 
 /** Match the centres used by the reconstructed arena interiors. */
 export function rallyCourts(data:ContextData){

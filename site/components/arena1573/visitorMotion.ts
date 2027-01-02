@@ -1,5 +1,5 @@
 import type { ContextData } from './model';
-import { courtFrame, outsideRingIntervals, pathIntervals } from './precinctGeometry';
+import { courtFrame, outsideRingIntervals, pathIntervals, riverRing } from './precinctGeometry';
 
 export type VisitorRoute={a:number[];b:number[];length:number};
 
@@ -14,14 +14,12 @@ export function visitorRoutes(data:ContextData):VisitorRoute[]{
       return {x:(left+right)/2,z:(top+bottom)/2,width:right-left,depth:bottom-top,rotation:0};
     }),
   ];
-  const bank=[[-210,-260],[-175,-170],[-151,-82],...(data.features.find(f=>f.id==='way/991624386')?.points??[])];
-  const water=[...bank.map(([x,z])=>[x-16,z]),[-325,260],[-325,-265]];
   const routes:VisitorRoute[]=[];
   for(const f of data.features){
     if(f.kind!=='path'||!['pedestrian','footway','path'].includes(f.highway??'')||f.name==='Tanderrum Bridge'||(f.layer??0)!==0)continue;
     for(let i=1;i<f.points.length;i++){
       const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1];
-      const dry=outsideRingIntervals(a,b,water);
+      const dry=outsideRingIntervals(a,b,riverRing);
       for(const [lo,hi] of pathIntervals(a,b,obstacles,1.2))for(const [u,v] of dry){
         const start=Math.max(lo,u),end=Math.min(hi,v),length=(end-start)*Math.hypot(dx,dz);
         if(length<14)continue;

@@ -106,6 +106,8 @@ function World({data,light,context,crowd,quietMorning,crowdMoving,closedStudyRoo
     return [...new Set([selected,...(context?['landscape']:[]),'mca','1573','kia','west',...destinations.map(d=>d.id)])];
   },[context,selected,selectedVenue,preparingFilm]);
   useFrame((state,delta)=>{
+    const river=model.groups.get('landscape')?.userData.riverTime;
+    if(river&&!reducedMotion&&context)river.value=track?track.seconds.current:river.value+Math.min(delta,.1);
     if(crowd)for(const [group,tick] of model.audiences)if(group.visible)tick(state.camera,delta,crowdMoving&&!document.hidden);
     const status=track
       ?roofs.setFilmClosure(filmRoof(track.cue,track.seconds.current),track.cue==='nightfall'?'opening':'closing')
